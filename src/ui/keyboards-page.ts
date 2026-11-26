@@ -55,10 +55,10 @@ export const KEYBOARDS_CSS = `
 .hintline { color: var(--legend); font-size: var(--ui-caption); border-top: 1px solid var(--divider); padding-top: 3px; }
 `;
 
-/** A language's own name for itself (日本語, English), or its code. */
+/** A language's own name for itself (日本語, English, Español (Latinoamérica)), or its code. */
 export const languageName = (code: string): string => {
   try {
-    const name = new Intl.DisplayNames([code], { type: 'language' }).of(code);
+    const name = new Intl.DisplayNames([code], { type: 'language', languageDisplay: 'standard' }).of(code);
     return name ? name[0]!.toUpperCase() + name.slice(1) : code;
   } catch {
     return code;

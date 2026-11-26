@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { SLOP_PX } from '../../src/core/interaction.js';
 import { nameFor } from '../../src/core/names.js';
+import { languageName } from '../../src/ui/keyboards-page.js';
 import { createSettingsView, type SettingsInfo, type SettingsValues } from '../../src/ui/settings.js';
 import type { UpdateAction, UpdateStatus } from '../../src/updates.js';
 import { bundledBoot } from '../boot.js';
@@ -199,5 +200,12 @@ describe('settings: the theme dropdown', () => {
     expect(changes).toEqual([]);
     tap(item('Test 7')); // a tap still picks
     expect(changes).toEqual([{ theme: 'themes/test-7' }]);
+  });
+});
+
+describe('settings: language names', () => {
+  it('are what each language calls itself, capitalised, with a region in brackets after it', () => {
+    expect(['ja', 'fr', 'pt-BR', 'es-419', 'en-GB'].map(languageName))
+      .toEqual(['日本語', 'Français', 'Português (Brasil)', 'Español (Latinoamérica)', 'English (United Kingdom)']);
   });
 });
