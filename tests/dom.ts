@@ -4,9 +4,10 @@ import { NO_MODS } from '../src/core/keyboard.js';
 import { createView } from '../src/ui/view.js';
 import { bundledBoot } from './boot.js';
 
-export const touch = (el: Element, type: string, x = 0, y = 0): void => {
+/** A touch event at (x, y); `id` tells the touch apart from another one down at the same time. */
+export const touch = (el: Element, type: string, x = 0, y = 0, id?: number): void => {
   const e = new Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(e, 'changedTouches', { value: [{ clientX: x, clientY: y }] });
+  Object.defineProperty(e, 'changedTouches', { value: [{ clientX: x, clientY: y, identifier: id }] });
   el.dispatchEvent(e);
 };
 

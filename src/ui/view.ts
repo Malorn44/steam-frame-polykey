@@ -12,7 +12,7 @@ import { keyLegends, type KeyLegends, type Legend, type SlotName } from '../core
 import { SWIPE_MAX_POINTS, leftKey, resample, swipeLetter, type Point } from '../core/swipe.js';
 import { HOLD_POPUP_CSS, openHoldPopup, type HoldPopup } from './hold-popup.js';
 import { ICONS, defaultIcon, type IconName, type IconSet } from './icons.js';
-import { dragScroll, listenTouch, type DragScroll, type TouchPoint } from './gesture.js';
+import { dragScroll, listenTouch, touchIdOf, type DragScroll, type TouchPoint } from './gesture.js';
 import { MIC_CSS, micKey, type MicKey } from './mic.js';
 import { sizeVars } from './sizes.js';
 import { themeVars } from './theme.js';
@@ -484,6 +484,11 @@ export const createView = (
   // hoverAt): a press whose release may have been lost ends on what they say (repeat, hoverAt).
   let touchAt = 0;
   let heardAt = 0;
+  // The press in progress: what it started on, and its touch. A touch's moves and end are its own
+  // press's; once that press has ended (released, cancelled, or another started first) they do nothing.
+  let pressTarget: EventTarget | null = null;
+  let touchId: number | undefined;
+  let gone = false; // destroyed
   let popup: { hold: HoldPopup; texts: string[]; key: KeyDef } | null = null;
   // A press on a letter that may become a swipe: where it started, the path so far, and (once it left
   // the key) its trail. Only a swipe that left its key is one; until then it is a tap or a hold.
@@ -699,6 +704,13 @@ export const createView = (
   }, { passive: false });
 
   const onStart = (start: TouchPoint | null, e: Event): void => {
+    // A press still held when another starts had its release come late or not at all (Steam with both
+    // triggers down): it ends here, released where it was; a swipe, cut short, types nothing.
+    if (swipe?.on) onCancel();
+    else if (pressTarget) release(lastPoint, pressTarget);
+    if (gone) return; // its key changed the keyboard
+    pressTarget = e.target;
+    touchId = touchIdOf(e);
     if (list.contains(e.target as Node) || e.target === list) {
       listDrag = { drag: dragScroll(list, start ?? { x: 0, y: 0 }, side ? 'y' : 'x', SLOP_PX.list), cand: candFor(e.target) };
       return;
@@ -731,8 +743,8 @@ export const createView = (
       if (popup) swipe = null; // held for the alternates: moving now picks one (a key without may still swipe)
     }, HOLD_MS);
   };
-  const onMove = (touch: TouchPoint | null): void => {
-    if (!touch) return;
+  const onMove = (touch: TouchPoint | null, e: Event): void => {
+    if (!touch || !pressTarget || touchIdOf(e) !== touchId) return;
     lastPoint = touch;
     touchAt = heardAt = Date.now();
     if (listDrag) {
@@ -764,6 +776,11 @@ export const createView = (
     }
   };
   const onEnd = (end: TouchPoint | null, e: Event): void => {
+    if (pressTarget && touchIdOf(e) === touchId) release(end, pressTarget);
+  };
+  /** The press ends at `end`: what it started on (`target`) and what it became decide what it types. */
+  const release = (end: TouchPoint | null, target: EventTarget): void => {
+    pressTarget = null;
     clearHold();
     const hit = pressed;
     pressed = undefined;
@@ -792,12 +809,12 @@ export const createView = (
       else if (text) onKey(key, flickText(text, mods)); // in the case its guide shows (a/A)
       return;
     }
-    const slot = slotFor(e.target);
+    const slot = slotFor(target);
     if (slot?.word) {
       onSuggestion(slot.word);
       return;
     }
-    const cand = candFor(e.target);
+    const cand = candFor(target);
     if (cand) {
       onCandidate(cand.text, cand.index);
       return;
@@ -813,6 +830,7 @@ export const createView = (
     if (hit && hit.key.type !== 'gap') onKey(hit.key);
   };
   const onCancel = (): void => {
+    pressTarget = null;
     clearHold();
     endSwipe(false);
     closePopup();
@@ -1011,6 +1029,7 @@ export const createView = (
     },
     cancel: onCancel,
     destroy: () => {
+      gone = true;
       onCancel(); closeTrail(); stopTouch();
       win?.removeEventListener('blur', onCancel);
       doc.removeEventListener('visibilitychange', onHide);
