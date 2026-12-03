@@ -108,6 +108,8 @@ const setup = (settings: Record<string, unknown> = {}, status: Record<string, un
   const manager = fakeManager(true);
   const steam = fakeSteam({ popup, managers: [manager], status: keyboard, keyState: true });
   const boot = bundledBoot();
+  // Only the English, Japanese and Korean keyboards: a language bundled later never changes the lists read here.
+  boot.catalog.keyboards = Object.fromEntries(Object.entries(boot.catalog.keyboards).filter(([, k]) => ['en', 'ja', 'ko'].includes(k.language ?? '')));
   Object.assign(boot.settings, settings);
   steam.g[BOOT_GLOBAL] = boot;
   const sidecar = fakeSidecar(steam.g, status);
