@@ -13,6 +13,9 @@ export const touchPoint = (e: Event): TouchPoint | null => {
   return t ? { x: t.clientX, y: t.clientY } : null;
 };
 
+/** Which touch a touch event is about (undefined without one). */
+export const touchIdOf = (e: Event): number | undefined => (e as TouchEvent).changedTouches?.[0]?.identifier;
+
 /** A touch handler; returning false leaves the event unclaimed (not this view's gesture). */
 export type TouchHandler = (point: TouchPoint | null, e: Event) => void | boolean;
 

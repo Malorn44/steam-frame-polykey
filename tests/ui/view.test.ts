@@ -152,6 +152,76 @@ describe('icons', () => {
   });
 });
 
+describe('a press that starts before the last one ended (Steam, with both triggers down)', () => {
+  // Steam may send the second press's touch first, the first's end coming after it or not at all.
+  const downKeys = (shadow: ShadowRoot) => [...shadow.querySelectorAll<HTMLElement>('.key.down')].map((el) => el.dataset['k']);
+
+  it.each([['its end never comes', false], ['its moves and end come after', true]])('taps both, in order, leaving no key down: %s', (_, late) => {
+    vi.useFakeTimers();
+    const swipes: number[] = [];
+    const { shadow, pressed, keyOf } = drawView('en/qwerty', { onSwipe: (path) => swipes.push(path.length) });
+    touch(keyOf('e'), 'touchstart', 0, 0, 1);
+    touch(keyOf('s'), 'touchstart', 0, 0, 2);
+    expect(pressed.map((k) => (k.type === 'char' ? k.char : k.type))).toEqual(['e']);
+    if (late) {
+      touch(keyOf('e'), 'touchmove', 300, 100, 1); // far off s: s would swipe, were the move its
+      touch(keyOf('e'), 'touchend', 300, 100, 1);
+    }
+    expect(pressed).toHaveLength(1); // s is still held
+    touch(keyOf('s'), 'touchend', 0, 0, 2);
+    expect(swipes).toEqual([]);
+    expect(pressed.map((k) => (k.type === 'char' ? k.char : k.type))).toEqual(['e', 's']);
+    expect(downKeys(shadow)).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it('when the first key\'s release closes the view, the press after it does nothing there', () => {
+    vi.useFakeTimers();
+    const got: string[] = [];
+    const { view, keyOf } = drawView('en/qwerty', { onKey: (k) => { got.push(k.type); view.destroy(); } });
+    touch(keyOf('e'), 'touchstart', 0, 0, 1);
+    touch(keyOf('Backspace'), 'touchstart', 0, 0, 2); // ends e's press, whose key switches keyboards
+    vi.advanceTimersByTime(REPEAT_DELAY_MS + REPEAT_MS * 5);
+    expect(got).toEqual(['char']); // no Backspace repeating on a view that is gone
+    vi.useRealTimers();
+  });
+
+  it('two holds on flick keys leave one guide at most, and none once released', () => {
+    vi.useFakeTimers();
+    const got: (string | undefined)[] = [];
+    const { shadow, keyOf } = drawView('ja/flick', { onKey: (k, alternate) => got.push(alternate ?? (k.type === 'char' ? k.char : '?')) });
+    const guides = () => shadow.querySelectorAll('.fl').length;
+    touch(keyOf('か'), 'touchstart', 100, 100, 1);
+    vi.advanceTimersByTime(HOLD_MS);
+    touch(keyOf('さ'), 'touchstart', 200, 100, 2);
+    expect(guides()).toBe(1);
+    vi.advanceTimersByTime(HOLD_MS);
+    touch(keyOf('か'), 'touchend', 100, 100, 1);
+    expect(guides()).toBe(1);
+    touch(keyOf('さ'), 'touchend', 200, 100, 2);
+    expect(guides()).toBe(0);
+    expect(got).toEqual(['か', 'さ']);
+    vi.useRealTimers();
+  });
+
+  it('two holds on letters leave one row of alternates at most, and none once released', () => {
+    vi.useFakeTimers();
+    const { keyIn, shadow, pressed, chosen } = setup();
+    const rows = () => shadow.querySelectorAll('.alts').length;
+    touch(keyIn(1, 'e'), 'touchstart', 0, 0, 1);
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(rows()).toBe(1);
+    touch(keyIn(2, 'a'), 'touchstart', 0, 0, 2);
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(rows()).toBe(1);
+    touch(keyIn(2, 'a'), 'touchend', 0, 0, 2);
+    expect(rows()).toBe(0);
+    expect([...chosen, ...pressed]).toEqual(['e', 'a']); // each where its pick was: on the key itself
+    expect(downKeys(shadow)).toEqual([]);
+    vi.useRealTimers();
+  });
+});
+
 describe('long press', () => {
   it('offers the key and its variants (no capital); release types the pick', () => {
     vi.useFakeTimers();
@@ -646,6 +716,22 @@ describe('swipe', () => {
     const keyIn = (row: number, id: string) => [...rows[row]!.querySelectorAll<HTMLElement>('.key')].find((el) => el.dataset['k'] === id)!;
     return { ...drawn, keyIn, swipes };
   };
+
+  it('a press that starts before a swipe ended cuts it short: the swipe types nothing, and its trail goes', () => {
+    vi.useFakeTimers();
+    const { keyIn, shadow, pressed, swipes } = swipeSetup();
+    const q = keyIn(1, 'q');
+    touch(q, 'touchstart', 60, 45, 1);
+    touch(q, 'touchmove', 140, 45, 1);
+    expect(shadow.querySelector('.trail')).not.toBeNull();
+    touch(keyIn(2, 'a'), 'touchstart', 60, 75, 2); // the other trigger, its press sent before the swipe's end
+    expect(shadow.querySelector('.trail')).toBeNull();
+    touch(keyIn(2, 'a'), 'touchend', 60, 75, 2);
+    touch(q, 'touchend', 140, 45, 1);
+    expect(swipes).toEqual([]);
+    expect(pressed.map((k) => (k.type === 'char' ? k.char : k.type))).toEqual(['a']);
+    vi.useRealTimers();
+  });
 
   it('a press that leaves its letter key traces a path instead of typing, with a trail that thins and fades with age', () => {
     vi.useFakeTimers();
