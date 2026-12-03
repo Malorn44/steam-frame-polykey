@@ -133,13 +133,20 @@ describe('keyForChar', () => {
 
 describe('alternates', () => {
   const e: KeyDef = { type: 'char', char: 'e', long: ['é', 'è'] };
-  it('lists the key, its Shift character (not a letter\'s capital), then its variants, in the current case', () => {
-    expect(alternates(e, NO_MODS)).toEqual(['e', 'é', 'è']);
-    expect(alternates(e, { ...NO_MODS, shift: 'once' })).toEqual(['E', 'É', 'È']);
-    expect(alternates({ type: 'char', char: 'q' }, NO_MODS)).toEqual(['q']);
-    expect(alternates(one, NO_MODS)).toEqual(['1', '!']);
-    expect(alternates({ type: 'char', char: ' ' }, NO_MODS)).toEqual([' ']);
+  it('lists the key\'s other Shift level (not a letter\'s capital), then its variants, in the current case; never what it types', () => {
+    expect(alternates(e, NO_MODS)).toEqual(['é', 'è']);
+    expect(alternates(e, { ...NO_MODS, shift: 'once' })).toEqual(['É', 'È']);
+    expect(alternates({ type: 'char', char: 'q' }, NO_MODS)).toEqual([]);
+    expect([alternates(one, NO_MODS), alternates(one, { ...NO_MODS, shift: 'once' })]).toEqual([['!'], ['1']]);
+    expect(alternates({ type: 'char', char: 'a', long: ['a', 'á'] }, NO_MODS)).toEqual(['á']);
+    expect(alternates({ type: 'char', char: ' ' }, NO_MODS)).toEqual([]);
     expect(alternates(named('Backspace'), NO_MODS)).toEqual([]);
+  });
+
+  it('in capitals, a character whose upper case is longer (ß: SS) is the one whose lower case it is (ẞ), else itself', () => {
+    const s: KeyDef = { type: 'char', char: 's', long: ['ß', 'ś', 'ﬁ'] };
+    expect(alternates(s, { ...NO_MODS, shift: 'once' })).toEqual(['ẞ', 'Ś', 'ﬁ']);
+    expect(texts(mod('shift'), { type: 'char', char: 'ß' }, mod('caps'), { type: 'char', char: 'ᾳ' })).toBe('ẞᾼ');
   });
 
   it('typing an alternate is text and uses up one-shot Shift', () => {

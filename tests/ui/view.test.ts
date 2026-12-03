@@ -153,18 +153,18 @@ describe('icons', () => {
 });
 
 describe('long press', () => {
-  it('offers the key and its variants (no capital); release types the pick', () => {
+  it('offers its variants, not what it types (nor its capital); none is picked until the laser moves onto one; release types the pick', () => {
     vi.useFakeTimers();
     const { keyIn, shadow, pressed, chosen } = setup();
     const e = keyIn(1, 'e');
     touch(e, 'touchstart');
     vi.advanceTimersByTime(HOLD_MS);
     const cells = [...shadow.querySelectorAll<HTMLElement>('.alts .key')];
-    expect(cells.map((c) => c.textContent)).toEqual(['e', 'è', 'é', 'ê', 'ë', 'ē', 'ė', 'ę']);
-    expect(cells[0]!.classList.contains('pick')).toBe(true);
-    Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true, value: (x: number) => (x === 5 ? [cells[2]] : []) });
+    expect(cells.map((c) => c.textContent)).toEqual(['è', 'é', 'ê', 'ë', 'ē', 'ė', 'ę']);
+    expect(cells.some((c) => c.classList.contains('pick'))).toBe(false);
+    Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true, value: (x: number) => (x === 5 ? [cells[1]] : []) });
     touch(e, 'touchmove', 5, 5);
-    expect(cells[2]!.classList.contains('pick')).toBe(true);
+    expect(cells[1]!.classList.contains('pick')).toBe(true);
     touch(e, 'touchend');
     expect(chosen).toEqual(['é']);
     expect(pressed).toEqual([]);
@@ -172,29 +172,44 @@ describe('long press', () => {
     vi.useRealTimers();
   });
 
-  it('picks by horizontal position, keeps the pick while on the key, cancels far away', () => {
+  it('picks by horizontal position beside the key; on the key, or far away, none', () => {
     vi.useFakeTimers();
-    const { keyIn, shadow, chosen } = setup();
+    const { keyIn, shadow, pressed, chosen } = setup();
     const e = keyIn(1, 'e');
     const rect = (left: number, top: number) => ({ left, right: left + 40, top, bottom: top + 30, width: 40, height: 30 }) as DOMRect;
     e.getBoundingClientRect = () => rect(100, 60); // the held key
-    touch(e, 'touchstart', 110, 75);
+    const hold = (...moves: [number, number][]) => {
+      touch(e, 'touchstart', 110, 75);
+      vi.advanceTimersByTime(HOLD_MS);
+      const cells = [...shadow.querySelectorAll<HTMLElement>('.alts .key')];
+      cells.forEach((cell, i) => { cell.getBoundingClientRect = () => rect(100 + i * 40, 28); });
+      Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true, value: () => [] });
+      for (const [x, y] of moves) touch(e, 'touchmove', x, y);
+      const picked = cells.findIndex((c) => c.classList.contains('pick'));
+      touch(e, 'touchend');
+      return picked;
+    };
+    expect(hold([150, 75])).toBe(1); // beside the key, under the second cell
+    expect(hold([190, 75])).toBe(2);
+    expect(chosen).toEqual(['é', 'ê']);
+    expect([hold([110, 75]), hold([150, 75], [110, 75]), hold([150, 75], [110, 200])]).toEqual([-1, -1, -1]); // on the key; back on it; well below
+    expect([chosen, pressed]).toEqual([['é', 'ê'], []]); // none typed anything
+    vi.useRealTimers();
+  });
+
+  it('with one alternate, it is picked as the popup opens, and release types it', () => {
+    vi.useFakeTimers();
+    const layout: Layout = { id: 'mine/one', name: 'One', rows: [[{ type: 'char', char: '1', shift: '!' }, { type: 'char', char: 'e', long: ['é', 'è'] }]] };
+    const { shadow, keyOf, pressed, chosen } = drawView(layout);
+    touch(keyOf('1'), 'touchstart');
     vi.advanceTimersByTime(HOLD_MS);
-    const cells = [...shadow.querySelectorAll<HTMLElement>('.alts .key')];
-    cells.forEach((cell, i) => { cell.getBoundingClientRect = () => rect(100 + i * 40, 28); });
-    Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true, value: () => [] });
-    touch(e, 'touchmove', 110, 75); // on the key, under the first cell
-    expect(cells[0]!.classList.contains('pick')).toBe(true);
-    touch(e, 'touchmove', 190, 75); // under the third cell
-    expect(cells[2]!.classList.contains('pick')).toBe(true);
-    touch(e, 'touchend');
-    expect(chosen).toEqual(['é']);
-    touch(e, 'touchstart');
+    expect([...shadow.querySelectorAll('.alts .key')].map((c) => [c.textContent, c.classList.contains('pick')])).toEqual([['!', true]]);
+    touch(keyOf('1'), 'touchend');
+    touch(keyOf('e'), 'touchstart');
     vi.advanceTimersByTime(HOLD_MS);
-    [...shadow.querySelectorAll<HTMLElement>('.alts .key')].forEach((cell, i) => { cell.getBoundingClientRect = () => rect(100 + i * 40, 28); });
-    touch(e, 'touchmove', 110, 200); // well below the key
-    touch(e, 'touchend');
-    expect(chosen).toEqual(['é']); // cancelled
+    touch(keyOf('e'), 'touchend'); // two: none picked, nothing typed
+    expect([chosen, pressed]).toEqual([['!'], []]);
+    vi.useRealTimers();
   });
 
   it('the laser moving the pick to another choice reports it once (a haptic tick); opening does not', () => {
@@ -236,7 +251,7 @@ describe('long press', () => {
     vi.advanceTimersByTime(HOLD_MS);
     HTMLElement.prototype.append = realAppend;
     const cells = [...shadow.querySelectorAll<HTMLElement>('.alts .key')];
-    expect(cells.map((c) => c.classList.contains('pick'))).toEqual([false, true, false, false, false, false, false, false]);
+    expect(cells.map((c) => c.classList.contains('pick'))).toEqual([false, true, false, false, false, false, false]);
     vi.useRealTimers();
   });
 
@@ -704,7 +719,7 @@ describe('swipe', () => {
     Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true, value: () => [] });
     touch(e, 'touchmove', 220, 45); // well outside e: the third choice, not a swipe
     touch(e, 'touchend', 220, 45);
-    expect(chosen).toEqual(['é']);
+    expect(chosen).toEqual(['ê']);
     expect(swipes).toEqual([]);
     expect(shadow.querySelector('.trail')).toBeNull();
     vi.useRealTimers();
