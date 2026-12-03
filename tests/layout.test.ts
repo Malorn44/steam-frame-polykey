@@ -3,9 +3,10 @@
 // (their label, their Shift and AltGr legends, their flicks and flick hints, the long-press hint). The layout is
 // drawn everywhere a keyboard shows it (its modes and pages, and each option that changes what it
 // shows), with no modifier, Shift, Caps and Fn, and with AltGr and Shift+AltGr where it has an AltGr key.
-// sidecar/tests/test_bundled.py checks that it loads and is as wide as it should be.
+// Its dead keys wait, ringed, and then compose what the layout lists with the next key, or fall back. sidecar/tests/test_bundled.py
+// checks that it loads and is as wide as it should be.
 import { describe, expect, it, vi } from 'vitest';
-import type { KeyDef, KeyboardDef, Layout } from '../src/core/catalog.js';
+import type { KeyDef, KeyboardDef, Layout, Level } from '../src/core/catalog.js';
 import { HOLD_MS } from '../src/core/interaction.js';
 import { NO_MODS, charText, kanaSide, press, resolveKey, type Mods } from '../src/core/keyboard.js';
 import { languageOf } from '../src/core/languages.js';
@@ -66,15 +67,17 @@ const MODS: [string, Mods][] = [
 ];
 const ALTGR: [string, Mods][] = [['AltGr', { ...NO_MODS, altgr: 'once' }], ['Shift+AltGr', { ...NO_MODS, shift: 'once', altgr: 'once' }]];
 const SHIFT: Mods = { ...NO_MODS, shift: 'once' };
+/** The modifiers each level is typed with. */
+const AT: Record<Level, Mods> = { char: NO_MODS, shift: SHIFT, altgr: ALTGR[0]![1], shiftAltgr: ALTGR[1]![1] };
 
-/** What a press types where the layout is shown (as main.ts sends it), or undefined for a key that types no text. */
+/** What a press types where the layout is shown (as main.ts sends it): a dead key the mark it waits with; undefined for a key that types no text. */
 const typed = (key: KeyDef, alternate: string | undefined, mods: Mods, place: Place): string | undefined => {
   if (alternate !== undefined) return alternate;
   // Into the reading: a char key with Shift (a JIS key its kana); a key's Fn variant goes out as a key.
   const side = place.kana && resolveKey(key, mods) === key ? kanaSide(key, !place.romaji) : undefined;
   if (side?.type === 'char') return charText(side, mods);
-  const effect = press(mods, key).effects[0];
-  return effect?.kind === 'text' ? effect.text : undefined;
+  const { mods: after, effects: [effect] } = press(mods, key);
+  return effect?.kind === 'text' ? effect.text : after.dead || undefined;
 };
 
 /** ゛ and ゜ are drawn as combining marks on a full-width space, where they sit on a kana. */
@@ -114,7 +117,7 @@ const render = (layout: Layout, place: Place, mods: Mods) => {
     touch(el, 'touchend');
     return pressed.length === 1 ? pressed[0] : undefined;
   };
-  return { shadow, pressed, keys, tap, done: () => { view.destroy(); host.remove(); } };
+  return { view, shadow, pressed, keys, tap, done: () => { view.destroy(); host.remove(); } };
 };
 
 /** A key whose label is its own (a label, a legend in c or an icon) shows a name, not what it types. */
@@ -125,6 +128,42 @@ describe.each(ids)('%s', (id) => {
   const layout = boot.catalog.layouts[id]!;
   const altgr = layout.rows.flat().some((k) => typeof k !== 'string' && k.type === 'mod' && k.mod === 'altgr');
   const states = altgr ? [...MODS, ...ALTGR] : MODS;
+
+  it.runIf(layout.rows.flat().some((k) => typeof k !== 'string' && k.type === 'char' && k.dead))(
+    'dead keys wait, ringed; then type what the layout lists for their mark made from the next key, or the mark before it', () => {
+      const place = placesOf(id)[0]!;
+      const { view, keys, tap, done } = render(layout, place, NO_MODS);
+      const chars = keys.flatMap(({ el, where }) => {
+        const key = tap(el)?.key;
+        return key?.type === 'char' ? [{ el, where, key }] : [];
+      });
+      const wrong: string[] = [];
+      for (const { el, where, key } of chars) {
+        for (const level of key.dead ?? []) {
+          const { mods: waiting, effects } = press(AT[level], key);
+          const mark = waiting.dead;
+          view.update(waiting);
+          if (!mark || effects.length || !el.classList.contains('on')) wrong.push(`${where}: its ${level} level does not wait, ringed, with its mark`);
+          const listed = Array.from(layout.deadKeys?.[mark] ?? '');
+          const made = new Set<string>();
+          for (const next of chars) {
+            for (const at of [NO_MODS, SHIFT]) {
+              const alone = typed(next.key, undefined, at, place) ?? '';
+              const [effect] = press({ ...waiting, shift: at.shift }, next.key, layout.deadKeys).effects;
+              const out = effect?.kind === 'text' ? effect.text : '';
+              if (alone !== ' ' && listed.includes(out) && out.normalize('NFD').startsWith(alone.normalize('NFD'))) made.add(out);
+              else if (out !== (alone === ' ' ? mark : mark + alone)) {
+                wrong.push(`${where} ${mark} then ${next.where}${at === SHIFT ? ' with Shift' : ''} types ${JSON.stringify(out)}`);
+              }
+            }
+          }
+          const unmade = listed.filter((char) => !made.has(char));
+          if (unmade.length) wrong.push(`${where}: ${mark} then no key types ${unmade.join(' ')}`);
+        }
+      }
+      expect(wrong).toEqual([]);
+      done();
+    });
 
   describe.each(placesOf(id))('$name', (place) => {
     it.each(states)('every key draws a label (%s)', (_, mods) => {

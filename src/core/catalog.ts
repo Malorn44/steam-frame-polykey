@@ -26,6 +26,8 @@ export type LegendDef = string | null | {
 /** A key's own legends, by slot: they replace what its other fields would put there. */
 export type LegendDefs = Partial<Record<LegendSlot, LegendDef>>;
 
+/** A char key's levels, by the field each is typed from: none, Shift, AltGr, Shift+AltGr. */
+export type Level = 'char' | 'shift' | 'altgr' | 'shiftAltgr';
 /**
  * A key. On a JIS key, char and shift are its Latin legends (typed in 英数 mode) and kana and kanaShift
  * its kana legends (typed in かな mode). altgr and shiftAltgr are typed with AltGr, and Shift+AltGr. A pack
@@ -34,6 +36,8 @@ export type LegendDefs = Partial<Record<LegendSlot, LegendDef>>;
 export type CharKey = {
   type: 'char'; char: string; shift?: string; long?: string[]; label?: string; icon?: string | null; legends?: LegendDefs; w?: number; fn?: FnKey;
   kana?: string; kanaShift?: string; altgr?: string; shiftAltgr?: string;
+  /** Its levels that are dead keys: they type nothing, and their mark composes with the next key's text. */
+  dead?: Level[];
   /** A small legend in the top right corner (what a long press offers, e.g. the digit on q). */
   hint?: string;
   flick?: Partial<Record<Exclude<Direction, 'tap'>, string>>;
@@ -75,6 +79,8 @@ export interface Layout {
   dotted?: string;
   /** Caps Lock is a Shift Lock: it shifts every key, digits and punctuation too (the loader sets each char key's shiftLock). */
   shiftLock?: boolean;
+  /** The characters each dead key's mark composes, each from what it is made from (´: "áéç", á from a, ç from c). */
+  deadKeys?: Record<string, string>;
 }
 /** Per-keyboard choices; a keyboard lists the ones it has, with its default. */
 export interface KeyboardOptions {

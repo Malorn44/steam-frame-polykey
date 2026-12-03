@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import shutil
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -127,15 +128,31 @@ def test_its_rows_are_as_wide_as_its_kind_needs(layout_id):
 
 
 @pytest.mark.parametrize("layout_id", pack_ids("layout"))
-def test_its_altgr_levels_are_reached(layout_id):
-    """AltGr levels on a layout with an AltGr key to type them."""
-    keys = [as_key(key) for row in bundled_boot()["catalog"]["layouts"][layout_id]["rows"] for key in row]
+def test_its_altgr_and_dead_levels_are_reached(layout_id):
+    """AltGr levels on a layout with an AltGr key to type them; dead levels that type something; deadKeys for marks
+    its dead keys type, each listing characters with a mark, no two made from the same one."""
+    layout = bundled_boot()["catalog"]["layouts"][layout_id]
+    keys = [as_key(key) for row in layout["rows"] for key in row]
     altgr = any(key.get("mod") == "altgr" for key in keys)
     problems = [
         f"{key['char']}: AltGr levels, but the layout has no AltGr key"
         for key in keys
         if not altgr and ("altgr" in key or "shiftAltgr" in key)
     ]
+    problems += [
+        f"{key['char']}: its {level} level is dead, but types nothing"
+        for key in keys
+        for level in key.get("dead", [])
+        if not {"shift": key["char"].upper(), **key}.get(level)
+    ]
+    marks = {key.get(level, key["char"].upper()) for key in keys for level in key.get("dead", [])}
+    for mark, chars in layout.get("deadKeys", {}).items():
+        made = [unicodedata.normalize("NFC", unicodedata.normalize("NFD", char)[:-1]) for char in chars]
+        problems += [f"deadKeys: no dead key types {mark}"] if mark not in marks else []
+        problems += [f"deadKeys {mark}: {char} has no mark" for char, base in zip(chars, made) if not base]
+        problems += [
+            f"deadKeys {mark}: two are made from {base}" for base in sorted(set(made)) if base and made.count(base) > 1
+        ]
     assert problems == []
 
 

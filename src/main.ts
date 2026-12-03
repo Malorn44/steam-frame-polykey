@@ -6,7 +6,7 @@ import { createBar, type BarKeyboard, type InlineSend } from './bar.js';
 import { createBridge } from './bridge/client.js';
 import { normalizeKey, readBoot, type ActionName, type Boot, type KeyboardDef, type KeyboardOptions, type KeyDef, type Layout, type Theme } from './core/catalog.js';
 import { CLIPBOARD_CHORDS } from './core/keycodes.js';
-import { NO_MODS, charText, kanaSide, press, pressText, type Effect, type Mods } from './core/keyboard.js';
+import { NO_MODS, kanaSide, press, pressText, type Effect, type Mods } from './core/keyboard.js';
 import { retypesInField } from './core/output/inline.js';
 import { chooseDelivery, graphemes } from './core/output/plan.js';
 import { NO_WORD, UNKNOWN, closeUp, matchCase, rank, replaceText, replaceWord, slotOrder, suggestPrefix, trackWord, type WordState } from './core/suggest.js';
@@ -539,17 +539,24 @@ export const installPolykey = (g: SteamGlobals = globalThis): PolykeyApi => {
       render();
       return;
     }
+    // What a char key types, Shift applied and a waiting dead key composed in: a JIS key its kana in かな
+    // mode (its Latin legend with romaji input), a held or flicked key its pick; one-shot modifiers are used
+    // up. With Ctrl, Alt or Super (or Fn's variant) it is a shortcut instead.
+    const chording = mods.ctrl !== 'off' || mods.alt !== 'off' || mods.super !== 'off' || fnKey(key);
+    const side = kanaSide(key, !latin && !latinKeys(keyboard));
+    const deadKeys = keyboard && layoutOf(keyboard)?.deadKeys;
+    const typing = side.type !== 'char' || chording ? null : alternate === undefined ? press(mods, side, deadKeys) : pressText(mods, alternate, deadKeys);
+    const first = typing?.effects[0];
+    const typed = first?.kind === 'text' ? first.text : undefined;
+    if (typing) {
+      mods = typing.mods;
+      view?.update(mods);
+      if (typed === undefined) return; // a dead key waits for the next (or the key has nothing at this level)
+    }
     // The Latin mode of a keyboard that composes: English words wait in the bar with their suggestions.
     if (keyboard && composes(keyboard) && page === 'keys' && latin) {
-      const chording = mods.ctrl !== 'off' || mods.alt !== 'off' || mods.super !== 'off' || fnKey(key);
-      const typed = chording ? undefined
-        : key.type === 'char' ? (alternate ?? charText(key, mods)) : undefined;
       const handled = pressEnglish(en, key, typed, { tapCycle: options.tapCycle, flicked: alternate !== undefined });
       if (handled) {
-        if (typed !== undefined) {
-          mods = pressText(mods, '').mods; // a one-shot Shift is used up
-          view?.update(mods);
-        }
         if (en.chars.length && !handled.word.chars.length && handled.effects.length) boost(englishText(en));
         en = handled.word;
         enqueue(handled.effects);
@@ -560,16 +567,9 @@ export const installPolykey = (g: SteamGlobals = globalThis): PolykeyApi => {
       if (!keepsWaiting(key)) sendEnglish(); // any other key sends the word first
     }
     if (keyboard && composes(keyboard) && page === 'keys' && !latin) {
-      // A typed key goes to the composer with Shift applied; with Ctrl, Alt or Super it is a shortcut.
-      const chording = mods.ctrl !== 'off' || mods.alt !== 'off' || mods.super !== 'off' || fnKey(key);
-      const side = kanaSide(key, !latinKeys(keyboard)); // a JIS key types its kana (its Latin legend with romaji input)
-      const typed = side.type === 'char' && !chording ? (alternate ?? charText(side, mods)) : undefined;
+      // A typed key goes to the composer; with Ctrl, Alt or Super it is a shortcut.
       const handled = bar.press(key, { ...(alternate !== undefined ? { flicked: true } : {}), ...(typed !== undefined ? { typed } : {}) });
       if (handled) {
-        if (typed !== undefined) {
-          mods = pressText(mods, '').mods; // a one-shot Shift is used up
-          view?.update(mods);
-        }
         if (suggestsWhileComposing()) refreshSuggestions(); // what is composed is part of the word
         return;
       }
@@ -577,7 +577,7 @@ export const installPolykey = (g: SteamGlobals = globalThis): PolykeyApi => {
       if (!keepsWaiting(key)) bar.flush();
     }
     if (converts(key)) return;
-    const result = alternate === undefined ? press(mods, key) : pressText(mods, alternate);
+    const result = typing ?? (alternate === undefined ? press(mods, key) : pressText(mods, alternate));
     mods = result.mods;
     view?.update(mods);
     const effects = pickSpace ? closeUp(result.effects) : result.effects;

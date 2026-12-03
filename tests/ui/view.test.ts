@@ -83,6 +83,18 @@ describe('createView', () => {
     expect(fontOf()).toBe('');
     expect(setup().shadow.querySelector('style')!.textContent).toContain('.pre, .cand { font-family: var(--language-font, var(--font)); }');
   });
+
+  it('rings a dead key while its mark waits, as an armed modifier is', () => {
+    const layout: Layout = { id: 'mine/dead', name: 'Dead', rows: [[
+      { type: 'char', char: '´', shift: '`', dead: ['char', 'shift'] }, 'e', { type: 'char', char: 'q', altgr: '^', dead: ['altgr'] }]] };
+    const { view, keyOf } = drawView(layout);
+    const ringed = () => ['´', 'e', 'q'].filter((k) => keyOf(k).classList.contains('on'));
+    expect(ringed()).toEqual([]);
+    view.update({ ...NO_MODS, dead: '`' });
+    expect(ringed()).toEqual(['´']);
+    view.update({ ...NO_MODS, dead: '^' });
+    expect(ringed()).toEqual(['q']);
+  });
 });
 
 describe('hover', () => {

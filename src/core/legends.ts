@@ -12,7 +12,7 @@
 // beside its own) and edges (flick hints at the edges).
 
 import { normalizeFn, type KeyDef, type LegendDef, type LegendSlot } from './catalog.js';
-import { charText, flickText, isLetterKey, kanaSide, keyLabel, type Mods } from './keyboard.js';
+import { charText, deadMarks, flickText, isLetterKey, kanaSide, keyLabel, type Mods } from './keyboard.js';
 import { pageLabel } from './pages.js';
 
 export type SlotName = LegendSlot;
@@ -24,8 +24,8 @@ export type Arrangement = 'plain' | 'stack' | 'tri' | 'quad' | 'edges';
  * hints, 大⇔小), sub (the digit beneath abc).
  */
 export type LegendSize = 'key' | 'dual' | 'legend' | 'hint' | 'sub';
-/** Its colour: text, legend (dimmer) or fn. */
-export type Tone = 'text' | 'legend' | 'fn';
+/** Its colour: text, legend (dimmer), fn, or dead (a dead key's mark). */
+export type Tone = 'text' | 'legend' | 'fn' | 'dead';
 
 export type Legend =
   /** Text; boxed: in a dotted box (the layout lists it); under: a line beneath it, in the flow. */
@@ -127,18 +127,19 @@ const fromFields = (key: KeyDef, mods: Mods, ctx: LegendContext): KeyLegends => 
   // Four corners, a level each: the key's own on the left (Shift above), its others on the right: a JIS
   // key's kana, or its AltGr levels (Shift+AltGr above), on a layout with any (every key but those named by
   // a label or an icon). The side that types now is active and the character it types now biggest; the
-  // rest are drawn like Shift legends.
+  // rest are drawn like Shift legends, a dead key's marks in the dead tone.
   if (key.type === 'char' && (key.kana || (ctx.altgr && key.label === undefined && ctx.icon === undefined))) {
     // While Fn is on, a key with an Fn variant shows only that (F1).
     if (mods.fn !== 'off' && key.fn) return { arrangement: 'quad', slots: { c: text(keyLabel(normalizeFn(key.fn), mods), 'key', 'text') } };
     const onLatin = ctx.latin || ctx.romaji;
     const altgrOn = mods.altgr !== 'off';
     const plain: Mods = { ...mods, altgr: 'off' };
+    const dead = deadMarks(key);
     // A side: its lower level below and its upper (Shift) level above, or a letter once, in the case it types.
     const side = (lower: string, upper: string | undefined, now: string, active: boolean): [Legend | undefined, Legend | undefined] => {
       const letter = isLetterKey({ char: lower, ...(upper !== undefined ? { shift: upper } : {}) });
       const quarter = (value: string, current: boolean): Legend | undefined => (value
-        ? text(value, active && current ? 'dual' : 'legend', active && current ? 'text' : 'legend')
+        ? text(value, active && current ? 'dual' : 'legend', dead.includes(value) ? 'dead' : active && current ? 'text' : 'legend')
         : undefined);
       return [quarter(letter ? '' : upper ?? '', !letter && now !== lower), quarter(letter ? now : lower, letter || now === lower)];
     };

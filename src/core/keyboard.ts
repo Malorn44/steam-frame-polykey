@@ -1,10 +1,11 @@
 // What a key press does: modifier state in, new state and effects out. Pure.
 //
 // Modifiers are sticky: tap = once (applies to the next key), tap again = locked, again = off.
-// Caps toggles. AltGr only picks a key's AltGr level: it is never sent. Text goes out as text; anything
+// Caps toggles. AltGr only picks a key's AltGr level: it is never sent. A dead key types nothing and
+// waits: the next key's text is composed with its mark (´ then e: é). Text goes out as text; anything
 // with Ctrl/Alt/Super (or a key Steam's text entry point can't type, like Esc or F1) goes out as a key chord.
 
-import { normalizeFn, type ActionName, type CharKey, type KeyDef, type ModName } from './catalog.js';
+import { normalizeFn, type ActionName, type CharKey, type KeyDef, type Layout, type Level, type ModName } from './catalog.js';
 import { CLIPBOARD_CHORDS, MODIFIER, NAMED_CODES, chord, keyForChar, type KeyEvent, type NamedKey } from './keycodes.js';
 import type { VkdKey } from './output/plan.js';
 
@@ -17,8 +18,10 @@ export interface Mods {
   readonly fn: Latch;
   readonly altgr: Latch;
   readonly caps: boolean;
+  /** A dead key's mark, waiting for the next key ('' for none). */
+  readonly dead: string;
 }
-export const NO_MODS: Mods = { shift: 'off', ctrl: 'off', alt: 'off', super: 'off', fn: 'off', altgr: 'off', caps: false };
+export const NO_MODS: Mods = { shift: 'off', ctrl: 'off', alt: 'off', super: 'off', fn: 'off', altgr: 'off', caps: false, dead: '' };
 
 export type Effect =
   | { readonly kind: 'text'; readonly text: string }
@@ -43,6 +46,7 @@ const releaseOnce = (mods: Mods): Mods => ({
   super: mods.super === 'once' ? 'off' : mods.super,
   fn: mods.fn === 'once' ? 'off' : mods.fn,
   altgr: mods.altgr === 'once' ? 'off' : mods.altgr,
+  dead: '',
 });
 
 /** The key as it acts right now: its Fn variant while Fn is on. */
@@ -84,14 +88,33 @@ export const isLetterKey = (key: { char: string; shift?: string }): boolean => {
   return key.char.toLowerCase() !== upper && (key.shift ?? upper) === upper;
 };
 
+type Levels = Pick<CharKey, Level | 'shiftLock'>;
+
+/** The level a char key types with the current Shift, AltGr and Caps (Caps shifts letters, or every key its shiftLock says; not AltGr's). */
+const levelOf = (key: Levels, mods: Mods): Level => {
+  if (on(mods.altgr)) return on(mods.shift) ? 'shiftAltgr' : 'altgr';
+  return on(mods.shift) !== (mods.caps && (key.shiftLock ?? isLetterKey(key))) ? 'shift' : 'char';
+};
+
+/** What a char key types at a level: '' where it has none (Shift's is the capital unless it says). */
+const levelText = (key: Levels, level: Level): string => (level === 'shift' ? key.shift ?? capital(key.char) : key[level] ?? '');
+
+/** The text a char key types with the current Shift, AltGr and Caps. */
+export const charText = (key: Levels, mods: Mods): string => levelText(key, levelOf(key, mods));
+
+/** The marks a key's dead levels type. */
+export const deadMarks = (key: CharKey): string[] => (key.dead ?? []).map((level) => levelText(key, level));
+
+/** What a composed character is made from: it without its last mark (á: a, ç: c, ế: ê); '' if it has none. */
+const madeFrom = (char: string): string => Array.from(char.normalize('NFD')).slice(0, -1).join('').normalize('NFC');
+
 /**
- * The text a char key types with the current Shift, AltGr and Caps: with AltGr, its AltGr level ('' where it
- * has none; Caps does not shift it); Caps shifts letters, or every key its shiftLock says.
+ * A dead key's mark then the text the next key types: of the characters the layout's deadKeys list for the
+ * mark, the one made from that text, else (as Windows does) the mark and then the text. Space types the mark.
  */
-export const charText = (key: Pick<CharKey, 'char' | 'shift' | 'altgr' | 'shiftAltgr' | 'shiftLock'>, mods: Mods): string => {
-  if (on(mods.altgr)) return (on(mods.shift) ? key.shiftAltgr : key.altgr) ?? '';
-  const upper = on(mods.shift) !== (mods.caps && (key.shiftLock ?? isLetterKey(key)));
-  return upper ? key.shift ?? capital(key.char) : key.char;
+const composeDead = (mark: string, text: string, deadKeys?: Layout['deadKeys']): string => {
+  if (text === ' ') return mark;
+  return Array.from(deadKeys?.[mark] ?? '').find((char) => madeFrom(char) === text) ?? mark + text;
 };
 
 const heldModifiers = (mods: Mods, withShift: boolean): number[] => [
@@ -101,7 +124,8 @@ const heldModifiers = (mods: Mods, withShift: boolean): number[] => [
   ...(withShift ? [MODIFIER.shift] : []),
 ];
 
-export const press = (mods: Mods, pressed: KeyDef): { mods: Mods; effects: Effect[] } => {
+/** A key pressed; deadKeys: what the layout's dead keys compose. */
+export const press = (mods: Mods, pressed: KeyDef, deadKeys?: Layout['deadKeys']): { mods: Mods; effects: Effect[] } => {
   const key = resolveKey(pressed, mods);
   switch (key.type) {
     case 'gap':
@@ -121,8 +145,12 @@ export const press = (mods: Mods, pressed: KeyDef): { mods: Mods; effects: Effec
       return { mods: releaseOnce(mods), effects: [effect] };
     }
     case 'char': {
-      const chording = CHORD_MODS.some((m) => on(mods[m]));
-      if (!chording) return pressText(mods, charText(key, mods));
+      if (!CHORD_MODS.some((m) => on(mods[m]))) {
+        const text = charText(key, mods);
+        if (!key.dead?.includes(levelOf(key, mods))) return pressText(mods, text, deadKeys);
+        // A dead level waits for the next key; a dead key after another types both marks, as on Windows.
+        return mods.dead ? pressText({ ...mods, dead: '' }, mods.dead + text) : { mods: { ...releaseOnce(mods), dead: text }, effects: [] };
+      }
       const target = keyForChar(key.char);
       const effects: Effect[] = target
         ? [{ kind: 'chord', events: chord(heldModifiers(mods, on(mods.shift) || target.shift), target.code) }]
@@ -130,6 +158,7 @@ export const press = (mods: Mods, pressed: KeyDef): { mods: Mods; effects: Effec
       return { mods: releaseOnce(mods), effects };
     }
     case 'key': {
+      if (mods.dead && key.key === 'Backspace') return { mods: releaseOnce(mods), effects: [] }; // it takes back the dead key
       const plain = !CHORD_MODS.some((m) => on(mods[m])) && !on(mods.shift) && VKD_KEYS.has(key.key);
       const effect: Effect = plain
         ? { kind: 'key', key: key.key as VkdKey }
@@ -154,9 +183,11 @@ export const alternates = (pressed: KeyDef, mods: Mods): string[] => {
   return [...new Set([...other, ...variants])].filter((text) => text && text !== main);
 };
 
-/** Typing text (a key's, or a chosen alternate): one-shot modifiers are used up. */
-export const pressText = (mods: Mods, text: string): { mods: Mods; effects: Effect[] } =>
-  ({ mods: releaseOnce(mods), effects: text ? [{ kind: 'text', text }] : [] });
+/** Typing text (a key's, or a chosen alternate), composed with a waiting dead key: one-shot modifiers are used up. */
+export const pressText = (mods: Mods, text: string, deadKeys?: Layout['deadKeys']): { mods: Mods; effects: Effect[] } => {
+  const out = mods.dead ? composeDead(mods.dead, text, deadKeys) : text;
+  return { mods: releaseOnce(mods), effects: out ? [{ kind: 'text', text: out }] : [] };
+};
 
 const pressMod = (mods: Mods, mod: ModName): Mods =>
   (mod === 'caps' ? { ...mods, caps: !mods.caps } : { ...mods, [mod]: nextLatch(mods[mod]) });
