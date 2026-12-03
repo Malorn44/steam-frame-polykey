@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { SLOP_PX } from '../../src/core/interaction.js';
 import { nameFor } from '../../src/core/names.js';
+import { buildKeyboardsPage } from '../../src/ui/keyboards-page.js';
 import { createSettingsView, type SettingsInfo, type SettingsValues } from '../../src/ui/settings.js';
 import type { UpdateAction, UpdateStatus } from '../../src/updates.js';
 import { bundledBoot } from '../boot.js';
@@ -199,5 +200,15 @@ describe('settings: the theme dropdown', () => {
     expect(changes).toEqual([]);
     tap(item('Test 7')); // a tap still picks
     expect(changes).toEqual([{ theme: 'themes/test-7' }]);
+  });
+});
+
+describe('settings: Keyboards', () => {
+  it('a language shows how many keyboards it has, not how many of them are yours', () => {
+    const kb = (id: string) => ({ id, name: id, language: id.split('/')[0]! });
+    const page = buildKeyboardsPage(document, {
+      all: ['xa/1', 'xa/2', 'xa/3', 'xb/1', 'xb/2'].map(kb), ring: ['xa/1'], language: 'xa',
+    }, { onLanguage: () => {}, onKeyboards: () => {} }, new Map());
+    expect([...page.querySelectorAll('.langs .item .mark')].map((m) => m.textContent)).toEqual(['3', '2']);
   });
 });

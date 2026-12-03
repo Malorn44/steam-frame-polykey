@@ -110,13 +110,13 @@ export const buildKeyboardsPage = (
   const root = el('kbs');
   const column = (cls: string, heading: string | (string | Node)[]) => pageColumn(root, cls, heading);
 
-  // Languages, with how many of yours each has.
+  // Languages, with how many keyboards each has.
   const languages = [...new Set(info.all.map((k) => k.language))].sort((a, b) => languageName(a).localeCompare(languageName(b)));
   const langs = column('langs', 'Languages');
   for (const code of languages) {
     const item = el(code === info.language ? 'item sel' : 'item');
-    const count = info.ring.filter((id) => info.all.find((k) => k.id === id)?.language === code).length;
-    item.append(el('nm', languageName(code)), el('mark', count ? String(count) : ''));
+    const count = info.all.filter((k) => k.language === code).length;
+    item.append(el('nm', languageName(code)), el('mark', String(count)));
     actions.set(item, () => onLanguage(code));
     langs.list.append(item);
   }
