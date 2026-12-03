@@ -89,6 +89,50 @@ def test_folds_words_onto_the_keys():
     assert fold("ñu", frozenset("u")) is None  # no key for n
 
 
+def swiped(keys: str, rows: list[str], counts: dict[str, int], shifts: dict[str, str] | None = None) -> list[str]:
+    """What a swipe straight through keys finds on a made-up layout of rows of 40 px keys."""
+    centres = {ch: (c * 40 + 20 + r * 10, r * 40 + 20) for r, row in enumerate(rows) for c, ch in enumerate(row)}
+    corners = [centres[k] for k in keys]
+    steps = [
+        (x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8)
+        for (x0, y0), (x1, y1) in itertools.pairwise(corners)
+        for i in range(8)
+    ]
+    path = resample([*steps, corners[-1]], 64)
+    return GeometricDecoder().decode("mine/words", counts, path, centres, 40, 5, LOWERCASE, shifts or {})
+
+
+def test_a_letter_with_its_own_key_is_swiped_through_it_or_through_its_base_letter():
+    """On a layout with keys for accented letters (here ü beside u), a word with one decodes through either key,
+    and comes once. Without such keys, a word has one path, through its base letters, as before."""
+    rows = ["qwertzuüiop", "asdfghjklöä", "yxcvbnm"]
+    counts = {"über": 50, "ober": 40, "öl": 30, "aber": 20, "café": 10}
+
+    def found(keys: str) -> list[str]:
+        return swiped(keys, rows, counts)
+
+    assert [found("über")[0], found("uber")[0], found("öl")[0], found("ol")[0]] == ["über", "über", "öl", "öl"]
+    assert found("uber").count("über") == 1  # its two paths start side by side: both score, one word
+    plain = frozenset("".join(rows)) - frozenset("üöä")
+    index = swipe._Index(counts, plain, LOWERCASE, {})
+    assert sorted(keys for bucket in index.buckets.values() for _, keys, _ in bucket) == [
+        "aber",
+        "cafe",
+        "ober",
+        "ol",
+        "uber",
+    ]
+
+
+def test_an_accented_letter_typed_with_shift_is_swiped_through_its_key_or_its_base_letter():
+    """Italian é is Shift+è and ç Shift+ò: a word with one decodes through that key, or through e and c."""
+    rows = ["qwertyuiopè", "asdfghjklòà", "zxcvbnm"]
+    counts = {"perché": 50, "pesce": 40, "né": 30, "ciao": 20, "çà": 10}
+    shifts = {"é": "è", "ç": "ò"}
+    found = [swiped(keys, rows, counts, shifts)[0] for keys in ("perchè", "perche", "nè", "ne", "òà", "ca")]
+    assert found == ["perché", "perché", "né", "né", "çà", "çà"]
+
+
 def test_hangul_folds_onto_the_2set_keys_as_its_suggestions_spell_it():
     hangul = lambda word: fold(word, frozenset(KO_KEYS), HANGUL, KO_SHIFTS)
     assert hangul("한국") == "ㅎㅏㄴㄱㅜㄱ"
