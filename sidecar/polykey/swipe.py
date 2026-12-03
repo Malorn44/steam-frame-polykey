@@ -123,16 +123,26 @@ def mean_distance(a: Sequence[Point], b: Sequence[Point]) -> float:
 
 
 def fold(
-    word: str, letters: frozenset[str], speller: Speller = LOWERCASE, shifts: Mapping[str, str] = NO_SHIFTS
+    word: str,
+    letters: frozenset[str],
+    speller: Speller = LOWERCASE,
+    shifts: Mapping[str, str] = NO_SHIFTS,
+    whole: frozenset[str] = frozenset(),
 ) -> Optional[str]:
     """The keys a word is swiped through, or None when one of them is not a key: the word as the speller
     spells its suggestions (spellers/: lower case, or a composer's keys, 빨리 ㅃㅏㄹㄹㅣ), accents on their
-    base letter, a letter typed with Shift on its key (shifts: ㅃ on ㅂ), doubles once (ㅂㅏㄹㅣ)."""
+    base letter but for the letters in whole (on their own key: ü), a letter typed with Shift on its key
+    (shifts: ㅃ on ㅂ), doubles once (ㅂㅏㄹㅣ)."""
     spelled = speller.spell(word)
     if spelled is None:
         return None
+    if whole:
+        nfc = unicodedata.normalize("NFC", spelled)
+        spelled = "".join(c if c in whole else unicodedata.normalize("NFD", c) for c in nfc)
+    else:
+        spelled = unicodedata.normalize("NFD", spelled)
     keys: list[str] = []
-    for ch in unicodedata.normalize("NFD", spelled):
+    for ch in spelled:
         if ch in SKIPPED or unicodedata.combining(ch):
             continue
         ch = shifts.get(ch, ch)
@@ -145,25 +155,36 @@ def fold(
 
 class _Index:
     """A word list for one set of letter keys and one spelling: words by (first key, last key), most frequent
-    first, each with its key path and its frequency term."""
+    first, each with its key path and its frequency term. Where the keys include accented letters (ü, é), a
+    word with one has a second path, through that key; its first goes through the base letter."""
 
     def __init__(
         self, counts: Mapping[str, int], letters: frozenset[str], speller: Speller, shifts: Mapping[str, str]
     ) -> None:
-        best: dict[str, tuple[str, int, str]] = {}  # lower case -> its most frequent spelling (help, not Help)
+        # Accented letters with a key of their own (ü), or typed with Shift on one (Italian é on è).
+        whole = frozenset(c for c in (*letters, *shifts) if unicodedata.normalize("NFD", c) != c)
+        best: dict[
+            str, tuple[str, int, tuple[str, ...]]
+        ] = {}  # lower case -> its most frequent spelling (help, not Help)
         words = counts.items() if len(counts) <= MAX_WORDS else sorted(counts.items(), key=itemgetter(1), reverse=True)
         for word, count in islice(words, MAX_WORDS):
             lower = word.lower()
             if lower in best and best[lower][1] >= count:
                 continue
             keys = fold(word, letters, speller, shifts)
-            if keys is not None and len(keys) >= 2:  # one key is a tap, not a swipe
-                best[lower] = (word, count, keys)
+            paths = (keys,) if keys is not None and len(keys) >= 2 else ()  # one key is a tap, not a swipe
+            if whole and not whole.isdisjoint(speller.spell(word) or ""):
+                own = fold(word, letters, speller, shifts, whole)
+                if own is not None and len(own) >= 2 and own != keys:
+                    paths += (own,)
+            if paths:
+                best[lower] = (word, count, paths)
         self.buckets: dict[tuple[str, str], list[tuple[float, str, str]]] = {}
-        for word, count, keys in best.values():
-            self.buckets.setdefault((keys[0], keys[-1]), []).append(
-                (FREQUENCY_WEIGHT * count / FREQUENCY_SCALE, keys, word)
-            )
+        for word, count, paths in best.values():
+            for keys in paths:
+                self.buckets.setdefault((keys[0], keys[-1]), []).append(
+                    (FREQUENCY_WEIGHT * count / FREQUENCY_SCALE, keys, word)
+                )
         for bucket in self.buckets.values():
             bucket.sort(reverse=True)
 
@@ -309,7 +330,8 @@ class GeometricDecoder:
             location = mean_distance(swipe, points)
             form = mean_distance(shape, ideal_shape)
             scored.append((prior - location * location * location_scale - form * form * shape_scale, word))
-        return [word for _, word in heapq.nlargest(limit, scored)]
+        ranked = (word for _, word in sorted(scored, reverse=True))
+        return list(islice(dict.fromkeys(ranked), limit))  # a word may come by both its paths (ü, u)
 
 
 def _point(value: object) -> Optional[Point]:
