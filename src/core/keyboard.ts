@@ -53,11 +53,19 @@ const releaseOnce = (mods: Mods): Mods => ({
 export const resolveKey = (key: KeyDef, mods: Mods): KeyDef =>
   (on(mods.fn) && (key.type === 'char' || key.type === 'key') && key.fn ? normalizeFn(key.fn) : key);
 
-/** A JIS key as it types in かな mode: its kana legends (Shift: kanaShift, else the kana again). */
-export const kanaSide = (key: KeyDef, kanaMode: boolean): KeyDef =>
-  (kanaMode && key.type === 'char' && key.kana
-    ? { type: 'char', char: key.kana, shift: key.kanaShift ?? key.kana, ...(key.w !== undefined ? { w: key.w } : {}) }
-    : key);
+/**
+ * A key as it types in its keyboard's own mode (かな, a Cyrillic mode): its kana in place of its Latin levels
+ * (Shift: kanaShift, else its capital), its kanaLong held variants in place of long, the rest of it as it is
+ * (Caps, Fn). Its AltGr and dead levels are its Latin side's.
+ */
+export const kanaSide = (key: KeyDef, kanaMode: boolean): KeyDef => {
+  if (!kanaMode || key.type !== 'char' || !key.kana) return key;
+  const side: CharKey = { ...key, char: key.kana };
+  for (const field of ['shift', 'altgr', 'shiftAltgr', 'dead', 'kana', 'kanaShift', 'kanaLong'] as const) delete side[field];
+  if (key.kanaShift !== undefined) side.shift = key.kanaShift;
+  if (key.kanaLong) side.long = key.kanaLong;
+  return side;
+};
 
 /** A flicked character with Shift and Caps (a letter on the 12-key's ABC keys: a/A is Shift). */
 export const flickText = (text: string, mods: Mods): string => charText({ char: text }, mods);
@@ -83,7 +91,7 @@ const capital = (text: string): string => Array.from(text, (c) => {
 }).join('');
 
 /** A letter whose Shift is its capital (q, ñ, й; not Italian è, with é on Shift). */
-export const isLetterKey = (key: { char: string; shift?: string }): boolean => {
+export const isLetterKey = (key: { char: string; shift?: string | undefined }): boolean => {
   const upper = capital(key.char);
   return key.char.toLowerCase() !== upper && (key.shift ?? upper) === upper;
 };

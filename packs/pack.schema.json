@@ -372,12 +372,20 @@
         },
         "kana": {
           "$ref": "#/$defs/char",
-          "description": "A JIS key's kana: typed in かな mode (char and shift are then its Latin legends, typed in 英数 mode)."
+          "description": "The key's own script, typed in the keyboard's first mode: a JIS key's kana (かな), or a Cyrillic letter. char and shift are then its Latin legends, typed in its Latin mode (英数), which the mode key or 英数 and かな switch to."
         },
         "kanaShift": {
           "type": "string",
           "maxLength": 4,
-          "description": "Typed with Shift in かな mode (small kana, punctuation); default: kana. Empty: Shift types nothing."
+          "description": "Typed with Shift in the first mode (small kana, punctuation); default: kana's capital (Cyrillic), or kana again (kana have none). Empty: Shift types nothing."
+        },
+        "kanaLong": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/char"
+          },
+          "description": "Variants offered on a long press in the first mode, in place of long (which stays the Latin mode's)."
         },
         "altgr": {
           "$ref": "#/$defs/char",

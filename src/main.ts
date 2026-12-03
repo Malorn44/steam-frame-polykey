@@ -431,6 +431,9 @@ export const installPolykey = (g: SteamGlobals = globalThis): PolykeyApi => {
   /** Whether the keyboard's JIS keys type their Latin legends while composing (romaji input). */
   const latinKeys = (keyboard: KeyboardDef | undefined): boolean =>
     !!keyboard && (composerOf(keyboard)?.latinKeys?.(contextOf(keyboard)) ?? false);
+  /** A key as the keyboard's mode types it: its kana (a second script) in its own mode, but with romaji input. */
+  const typedSide = (keyboard: KeyboardDef | undefined, key: KeyDef): KeyDef =>
+    kanaSide(key, !!keyboard && !latinMode.has(keyboard.id) && !latinKeys(keyboard));
   /** Which characters make up the word being typed: the composer's in the mode it composes in (Hangul's), else every letter. */
   const wordChar = (): ((ch: string) => boolean) | undefined => {
     const keyboard = currentKeyboard();
@@ -539,11 +542,11 @@ export const installPolykey = (g: SteamGlobals = globalThis): PolykeyApi => {
       render();
       return;
     }
-    // What a char key types, Shift applied and a waiting dead key composed in: a JIS key its kana in かな
+    // What a char key types, Shift applied and a waiting dead key composed in: its kana in the keyboard's own
     // mode (its Latin legend with romaji input), a held or flicked key its pick; one-shot modifiers are used
     // up. With Ctrl, Alt or Super (or Fn's variant) it is a shortcut instead.
     const chording = mods.ctrl !== 'off' || mods.alt !== 'off' || mods.super !== 'off' || fnKey(key);
-    const side = kanaSide(key, !latin && !latinKeys(keyboard));
+    const side = typedSide(keyboard, key);
     const deadKeys = keyboard && layoutOf(keyboard)?.deadKeys;
     const typing = side.type !== 'char' || chording ? null : alternate === undefined ? press(mods, side, deadKeys) : pressText(mods, alternate, deadKeys);
     const first = typing?.effects[0];
@@ -796,11 +799,12 @@ export const installPolykey = (g: SteamGlobals = globalThis): PolykeyApi => {
   };
 
   /**
-   * The keys a swipe goes over on the layout the keyboard shows now: its letters (in lower case) and the
-   * letters typed with Shift on them, each with its key's (ㅃ on ㅂ). A swipe and its prepare send the same.
+   * The keys a swipe goes over on the layout the keyboard shows now: its letters (in lower case, as its mode
+   * types them) and the letters typed with Shift on them, each with its key's (ㅃ on ㅂ). A swipe and its
+   * prepare send the same.
    */
   const swipeKeys = (keyboard: KeyboardDef): { letters: Set<string>; shifts: Record<string, string> | undefined } => {
-    const keys = layoutOf(keyboard)?.rows.flat().map(normalizeKey) ?? [];
+    const keys = layoutOf(keyboard)?.rows.flat().map((key) => typedSide(keyboard, normalizeKey(key))) ?? [];
     return { letters: new Set(keys.flatMap((k) => (swipeLetter(k) ? [k.char.toLowerCase()] : []))), shifts: swipeShifts(keys) };
   };
 

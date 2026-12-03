@@ -73,10 +73,11 @@ const AT: Record<Level, Mods> = { char: NO_MODS, shift: SHIFT, altgr: ALTGR[0]![
 /** What a press types where the layout is shown (as main.ts sends it): a dead key the mark it waits with; undefined for a key that types no text. */
 const typed = (key: KeyDef, alternate: string | undefined, mods: Mods, place: Place): string | undefined => {
   if (alternate !== undefined) return alternate;
-  // Into the reading: a char key with Shift (a JIS key its kana); a key's Fn variant goes out as a key.
-  const side = place.kana && resolveKey(key, mods) === key ? kanaSide(key, !place.romaji) : undefined;
-  if (side?.type === 'char') return charText(side, mods);
-  const { mods: after, effects: [effect] } = press(mods, key);
+  // A key's Fn variant goes out as a key; a JIS key types its kana in its keyboard's own mode (its Latin
+  // legend with romaji input). Into the reading: a char key with Shift.
+  const side = resolveKey(key, mods) === key ? kanaSide(key, !place.latin && !place.romaji) : null;
+  if (place.kana && side?.type === 'char') return charText(side, mods);
+  const { mods: after, effects: [effect] } = press(mods, side ?? key);
   return effect?.kind === 'text' ? effect.text : after.dead || undefined;
 };
 

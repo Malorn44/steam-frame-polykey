@@ -91,6 +91,22 @@ describe('keyLegends', () => {
     });
   });
 
+  it('a key with a cased second script (Cyrillic) shows each letter once, in its case; the mode\'s side current', () => {
+    const q: KeyDef = { type: 'char', char: 'q', kana: 'й' };
+    expect(shown(q, mods({ shift: 'once' }))).toEqual({ arrangement: 'quad', bl: 'Q', br: 'Й' });
+    expect(keyLegends(q, mods(), ctx()).slots).toMatchObject({ bl: { size: 'legend' }, br: { text: 'й', size: 'dual' } });
+    expect(keyLegends(q, mods({ caps: true }), ctx({ latin: true })).slots).toMatchObject({ bl: { text: 'Q', size: 'dual' }, br: { text: 'Й', size: 'legend' } });
+  });
+
+  it('a level both sides type alike (a digit in both scripts) is drawn once, on the side that types now', () => {
+    const one: KeyDef = { type: 'char', char: '1', shift: '!', kana: '1', kanaShift: '!' };
+    const two: KeyDef = { type: 'char', char: '2', shift: '@', kana: '2', kanaShift: '"' };
+    expect(shown(one)).toEqual({ arrangement: 'quad', tr: '!', br: '1' });
+    expect(shown(one, mods(), ctx({ latin: true }))).toEqual({ arrangement: 'quad', tl: '!', bl: '1' });
+    expect(shown(two)).toEqual({ arrangement: 'quad', tl: '@', tr: '"', br: '2' });
+    expect(keyLegends(one, mods({ shift: 'once' }), ctx()).slots.tr).toMatchObject({ text: '!', size: 'dual' });
+  });
+
   it('a JIS key typing romaji: Latin legends only, in the middle (a letter alone in the centre)', () => {
     const seven: KeyDef = { type: 'char', char: '7', shift: "'", kana: 'や', kanaShift: 'ゃ' };
     expect(shown(seven, mods(), ctx({ romaji: true }))).toEqual({ arrangement: 'quad', t: "'", b: '7' });

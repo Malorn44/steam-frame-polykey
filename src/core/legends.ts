@@ -137,16 +137,17 @@ const fromFields = (key: KeyDef, mods: Mods, ctx: LegendContext): KeyLegends => 
     const dead = deadMarks(key);
     // A side: its lower level below and its upper (Shift) level above, or a letter once, in the case it types.
     const side = (lower: string, upper: string | undefined, now: string, active: boolean): [Legend | undefined, Legend | undefined] => {
-      const letter = isLetterKey({ char: lower, ...(upper !== undefined ? { shift: upper } : {}) });
+      const letter = isLetterKey({ char: lower, shift: upper });
       const quarter = (value: string, current: boolean): Legend | undefined => (value
         ? text(value, active && current ? 'dual' : 'legend', dead.includes(value) ? 'dead' : active && current ? 'text' : 'legend')
         : undefined);
       return [quarter(letter ? '' : upper ?? '', !letter && now !== lower), quarter(letter ? now : lower, letter || now === lower)];
     };
-    const [ls, ll] = side(key.char, key.shift, charText(key, plain), key.kana ? onLatin : !altgrOn);
+    const left = key.kana ? onLatin : !altgrOn;
+    const [ls, ll] = side(key.char, key.shift, charText(key, plain), left);
     const kana = kanaSide(key, true);
-    const [rs, rl] = kana.type === 'char' && key.kana ? side(kana.char, key.kanaShift, charText(kana, plain), !onLatin)
-      : side(key.altgr ?? '', key.shiftAltgr ?? '', charText(key, { ...mods, altgr: 'once' }), altgrOn);
+    const [rs, rl] = kana.type === 'char' && key.kana ? side(kana.char, key.kanaShift, charText(kana, plain), !left)
+      : side(key.altgr ?? '', key.shiftAltgr ?? '', charText(key, { ...mods, altgr: 'once' }), !left);
     const slots: Partial<Record<SlotName, Legend>> = {};
     if (ctx.romaji && key.fn) {
       // Romaji, with an Fn variant: as on the English keys, Shift top left, Fn top right, the character
@@ -164,6 +165,11 @@ const fromFields = (key: KeyDef, mods: Mods, ctx: LegendContext): KeyLegends => 
       if (ll) slots.bl = ll;
       if (rs) slots.tr = rs;
       if (rl) slots.br = rl;
+      // A level both sides type alike (a digit in both scripts) is drawn once, on the side that types now.
+      for (const [mine, theirs] of left ? [['tr', 'tl'], ['br', 'bl']] as const : [['tl', 'tr'], ['bl', 'br']] as const) {
+        const [a, b] = [slots[mine], slots[theirs]];
+        if (a?.kind === 'text' && b?.kind === 'text' && a.text === b.text) delete slots[mine];
+      }
     }
     return { arrangement: 'quad', slots };
   }
