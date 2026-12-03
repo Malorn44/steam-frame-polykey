@@ -6,7 +6,7 @@ import { bundledBoot } from './boot.js';
 
 /** A touch event at (x, y); `id` tells the touch apart from another one down at the same time. */
 export const touch = (el: Element, type: string, x = 0, y = 0, id?: number): void => {
-  const e = new Event(type, { bubbles: true, cancelable: true });
+  const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
   Object.defineProperty(e, 'changedTouches', { value: [{ clientX: x, clientY: y, identifier: id }] });
   el.dispatchEvent(e);
 };

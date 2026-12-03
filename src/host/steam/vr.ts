@@ -1,8 +1,14 @@
 // Laser hover and haptics through the keyboard popup's own SteamClient.OpenVR, as Steam's keyboard
-// does: VROverlay.RegisterForCursorMovement((hand, flag, x, y)) — measured on the Frame 2026-11-03:
-// hand 0 for the laser, x/y in popup CSS px — and TriggerOverlayHapticEffect(effect, hand) with
-// Steam's effects (ButtonEnter 1, ButtonLeave 2, Snap 3).
+// does: VROverlay.RegisterForCursorMovement((hand, active, x, y)), x/y in popup CSS px, and
+// TriggerOverlayHapticEffect(effect, hand) with Steam's effects (ButtonEnter 1, ButtonLeave 2, Snap 3).
 // Both are optional: without them there is no hover or haptic, and nothing else changes.
+//
+// Two lasers, as measured on the Frame (2026-12-03): Steam moves one laser at a time on the popup.
+// Laser 1 takes over from laser 0 as soon as it is on it, and gripping a controller passes the pointer
+// to the other. Each trigger press is one touch (one at a time, from either hand, with no hand on it),
+// and only the laser moving gets touch moves. Each press and release also sends one report with
+// `active` false from that hand, a few ms either side of the touch's start or end, at a point that
+// means nothing: that is how a press's hand is known.
 
 import type { ThemeColors } from '../../core/catalog.js';
 
@@ -29,13 +35,49 @@ export const haptic = (win: Window, effect: number, hand: number): void => {
   }
 };
 
-/** Follow the laser over the popup; returns the unsubscribe. */
-export const onCursor = (win: Window, fn: (x: number, y: number, hand: number) => void): (() => void) => {
+/** A laser report. */
+export interface Laser {
+  readonly x: number;
+  readonly y: number;
+  readonly hand: number;
+  /** False on a press's or release's own report (or the laser leaving): its point means nothing. */
+  readonly active: boolean;
+  /** False for another laser than the one whose trigger holds the touch down: it can only hover. */
+  readonly own: boolean;
+}
+
+/** How near a press's own report comes to its touch's start (measured: within 5 ms). */
+const MARK_MS = 50;
+
+/** Follow the lasers over the popup; returns the unsubscribe. */
+export const onCursor = (win: Window, fn: (laser: Laser) => void): (() => void) => {
+  let marked: { hand: number; at: number } | null = null;
+  // The touch down, and whose trigger it is; another touch's end leaves it down.
+  let down: { touch: number | undefined; hand: number | undefined; at: number } | null = null;
+  const touchOf = (e: Event): number | undefined => (e as TouchEvent).changedTouches?.[0]?.identifier;
+  const start = (e: Event): void => {
+    const at = Date.now();
+    down = { touch: touchOf(e), at, hand: marked && at - marked.at <= MARK_MS ? marked.hand : undefined };
+  };
+  const end = (e: Event): void => { if (down?.touch === touchOf(e)) down = null; };
+  const listeners = [['touchstart', start], ['touchend', end], ['touchcancel', end]] as const;
   try {
-    const registration = openVr(win)?.VROverlay?.RegisterForCursorMovement?.((hand, _flag, x, y) => {
-      if (Number.isFinite(x) && Number.isFinite(y)) fn(x, y, hand);
+    for (const [type, listener] of listeners) win.addEventListener(type, listener, { capture: true, passive: true });
+    const registration = openVr(win)?.VROverlay?.RegisterForCursorMovement?.((hand, flag, x, y) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const active = flag !== false;
+      if (!active) {
+        const at = Date.now();
+        if (down && at - down.at <= MARK_MS) down.hand = hand; // the press's own, just after its touch
+        else if (down?.hand === hand) down = null; // its release (the touch's end may not reach the window)
+        marked = { hand, at };
+      }
+      fn({ x, y, hand, active, own: down?.hand === undefined || down.hand === hand });
     });
-    return () => { try { registration?.unregister?.(); } catch { /* gone with the popup */ } };
+    return () => {
+      for (const [type, listener] of listeners) win.removeEventListener(type, listener, { capture: true });
+      try { registration?.unregister?.(); } catch { /* gone with the popup */ }
+    };
   } catch {
     return () => {};
   }

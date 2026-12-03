@@ -158,6 +158,18 @@ describe('emoji picker', () => {
     expect(calls.tone).toEqual([]);
   });
 
+  it('another laser than the press\'s neither picks a tone nor ends the hold (Steam moves one laser at a time)', () => {
+    const { cell, calls, view, shadow } = setup();
+    touch(cell('👋'), 'touchstart', 10, 10);
+    vi.advanceTimersByTime(HOLD_MS + RELEASE_LOST_MS + 1); // held still, its laser not the one moving
+    const tones = [...shadow.querySelectorAll<HTMLElement>('.alts .key')];
+    Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true, value: (x: number) => (x === 200 ? [tones[2]] : []) });
+    view.hoverAt(200, 10, false); // the other laser, over a tone, far from the press
+    expect(shadow.querySelector('.alts')).not.toBeNull();
+    touch(cell('👋'), 'touchend', 10, 10);
+    expect(calls.tone).toEqual(['']);
+  });
+
   it('the periodic resize check leaves the grid (and a held emoji) alone when nothing changed', () => {
     const { cell, view, shadow } = setup();
     const held = cell('👋');

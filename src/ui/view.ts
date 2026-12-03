@@ -285,8 +285,11 @@ export interface View {
   setMicBusy(busy: boolean): void;
   /** Fill the three suggestion slots ([left, best, right]); undefined leaves a slot empty. */
   setSuggestions(words: readonly (string | undefined)[]): void;
-  /** Hover the key at popup coordinates (the laser); returns true when the hovered key changed. */
-  hoverAt(x: number, y: number): boolean;
+  /**
+   * Hover the key at popup coordinates (a laser); returns true when the hovered key changed. `own` false:
+   * another laser than the press's, which only hovers.
+   */
+  hoverAt(x: number, y: number, own?: boolean): boolean;
   /** End the press in progress, typing nothing more: a held key's repeat, a hold, a swipe or a flick (the keyboard closed). */
   cancel(): void;
   setBounds(rect: { top: number; left: number; width: number; height: number }): void;
@@ -1006,14 +1009,19 @@ export const createView = (
       });
       if (hoveredSlot && !hoveredSlot.word) setSlotHover(undefined);
     },
-    hoverAt: (x, y) => {
+    hoverAt: (x, y, own = true) => {
       heardAt = Date.now();
-      // The laser moving on with no touch moves: the release was lost. A swipe then types nothing, and a
-      // held key's repeat stops.
-      if ((swipe?.on || (pressed && repeats(pressed.key))) && lastPoint && heardAt - touchAt > RELEASE_LOST_MS
-        && Math.hypot(x - lastPoint.x, y - lastPoint.y) > SLOP_PX.scroll) onCancel();
+      // The laser moving on with no touch moves: the release was lost. Another laser heard during a swipe
+      // has taken over (Steam moves one at a time), and the rest of the path never comes. A swipe then
+      // types nothing, and a held key's repeat stops.
+      const lost = own
+        ? (swipe?.on || (pressed && repeats(pressed.key))) && lastPoint && heardAt - touchAt > RELEASE_LOST_MS
+          && Math.hypot(x - lastPoint.x, y - lastPoint.y) > SLOP_PX.scroll
+        : swipe?.on;
+      if (lost) onCancel();
       if (flick) return false; // a flick follows the touch alone
       if (popup) {
+        if (!own) return false;
         pickAt(x, y);
         const moved = pickMoved;
         pickMoved = false;

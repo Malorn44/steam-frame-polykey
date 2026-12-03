@@ -586,6 +586,207 @@ describe('swipe typing on the Japanese keyboards (英数 only)', () => {
   });
 });
 
+describe('two lasers, as Steam sends them', () => {
+  /**
+   * polykey with swipe on `keyboard` and Steam's two lasers, as measured on the Frame: Steam moves one
+   * laser at a time on the popup (laser 1 takes over from laser 0 as soon as it is on it); each trigger
+   * press is one touch with no hand on it, and only the laser moving gets touch moves; a press and a
+   * release each send a report with `active` false from their hand, at a point that means nothing (here,
+   * on Q, which it must never hover). Haptic ticks are kept by controller.
+   */
+  const twoLasers = async (keyboard = 'en/english', toLatin: readonly string[] = []) => {
+    const t = setup({ keyboard, options: { [keyboard]: { swipe: true } }, replyMs: 5,
+      sidecar: (req) => ({ ok: true, words: req.op === 'swipe' && !req.prepare ? ['hello'] : [], segments: [], predictions: [] }) });
+    type Report = (hand: number, active: boolean, x: number, y: number) => void;
+    let report: Report = () => {};
+    const ticks: number[] = [];
+    Object.assign(t.popup, { SteamClient: { OpenVR: {
+      TriggerOverlayHapticEffect: (_effect: number, hand: number) => ticks.push(hand),
+      VROverlay: { RegisterForCursorMovement: (fn: Report) => { report = fn; return { unregister: () => {} }; } },
+    } } });
+    t.api.debug.use(keyboard); // drawn again: it follows the lasers now
+    for (const k of toLatin) await tap(t.popup, k);
+    layOut(t.popup);
+    const shadow = shadowOf(t.popup)!;
+    const centre = (id: string) => { const r = key(t.popup, id).getBoundingClientRect(); return { x: r.left + 20, y: r.top + 15 }; };
+    const nowhere = centre('q');
+    Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true,
+      value: (x: number, y: number) => (x === nowhere.x && y === nowhere.y ? [key(t.popup, 'q')] : []) });
+    type Point = { x: number; y: number };
+    const at = (hand: number, p: Point) => report(hand, true, p.x, p.y);
+    const mark = (hand: number) => report(hand, false, nowhere.x, nowhere.y);
+    return {
+      ...t, ticks, centre, at, mark,
+      hovered: () => [...shadow.querySelectorAll<HTMLElement>('.key.hover')].map((el) => el.dataset['k']),
+      /** `hand` reports at `p` every 11 ms for `ms`, as the laser being moved does. */
+      stream: async (hand: number, p: Point, ms: number) => {
+        for (let t = 0; t < ms; t += 11) {
+          at(hand, p);
+          await vi.advanceTimersByTimeAsync(11);
+        }
+      },
+      press: (hand: number, id: string, p = centre(id), touchId?: number) => {
+        mark(hand);
+        vi.advanceTimersByTime(2);
+        touch(key(t.popup, id), 'touchstart', p.x, p.y, touchId);
+      },
+      /** The release: its touch end, then its own report a few ms later. */
+      release: (hand: number, id: string, p = centre(id), touchId?: number) => {
+        touch(key(t.popup, id), 'touchend', p.x, p.y, touchId);
+        vi.advanceTimersByTime(5);
+        mark(hand);
+      },
+      /** The laser being moved from one point to another, a report and a touch move each step, on the touch's key `id`. */
+      moveOn: (hand: number, id: string, from: Point, to: Point, steps = 10) => {
+        for (let i = 1; i <= steps; i++) {
+          const p = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps };
+          at(hand, p);
+          touch(key(t.popup, id), 'touchmove', p.x, p.y);
+          vi.advanceTimersByTime(11);
+        }
+      },
+    };
+  };
+  const backspaces = (sent: string[]) => sent.filter((k) => k === 'Backspace').length;
+
+  it('laser 0 taps while laser 1 moves over the keyboard: each tap types and ticks laser 0\'s controller', async () => {
+    const { press, release, stream, sent, ticks, centre } = await twoLasers();
+    const elsewhere = centre(' ');
+    await stream(1, elsewhere, 100);
+    ticks.length = 0;
+    for (const id of ['h', 'i']) {
+      press(0, id); // laser 0 gets no moves while laser 1 is the one moving
+      await stream(1, elsewhere, 150);
+      release(0, id);
+      await stream(1, elsewhere, 100);
+    }
+    expect(sent().join('')).toBe('hi');
+    expect(ticks.filter((hand) => hand === 0)).toHaveLength(2);
+  });
+
+  it('a press\'s or release\'s own report never moves the hover', async () => {
+    const { press, release, stream, centre, hovered } = await twoLasers();
+    await stream(1, centre(' '), 50);
+    const seen = new Set<string | undefined>();
+    for (const id of ['h', 'i']) {
+      press(0, id);
+      hovered().forEach((k) => seen.add(k));
+      release(0, id);
+      hovered().forEach((k) => seen.add(k));
+      await stream(1, centre(' '), 50);
+    }
+    expect([...seen]).not.toContain('q'); // where the reports say, which means nothing
+  });
+
+  it('two-hand typing, hands alternating with laser 1 moving, after a swipe too: every tap types, at once', async () => {
+    const { popup, press, release, moveOn, stream, centre, sent } = await twoLasers();
+    const tapWith = async (hand: number, id: string) => {
+      press(hand, id); // laser 0's press gets no moves while laser 1 is the one moving
+      await stream(1, centre(hand === 1 ? id : ' '), 120);
+      release(hand, id);
+      await stream(1, centre(' '), 150);
+    };
+    for (const [hand, id] of [[0, 'h'], [1, 'i'], [0, ' ']] as const) await tapWith(hand, id);
+    press(1, 'h');
+    moveOn(1, 'h', centre('h'), centre('o'));
+    release(1, 'h', centre('o'));
+    await stream(1, centre(' '), 200);
+    for (const [hand, id] of [[0, 'a'], [1, 'b'], [0, 'c']] as const) await tapWith(hand, id);
+    expect(sent().join('')).toBe('hi helloabc'); // a letter right after a swiped word joins it, as ever
+    expect(shadowOf(popup)!.querySelector('.alts')).toBeNull(); // no tap turned into a hold
+  });
+
+  it('two-hand typing with presses overlapping, in either order Steam may send them: each key types once, in order', async () => {
+    const { popup, press, release, mark, stream, centre, sent } = await twoLasers();
+    const elsewhere = centre(' ');
+    // t and e: the second press comes first, and the first's end never does (only its own report).
+    press(1, 't', centre('t'), 1);
+    await stream(1, centre('t'), 60);
+    press(0, 'e', centre('e'), 2);
+    await stream(1, elsewhere, 60);
+    mark(1);
+    await stream(1, elsewhere, 60);
+    release(0, 'e', centre('e'), 2);
+    await stream(1, elsewhere, 100);
+    // s and t: both down, the ends coming in trigger order.
+    press(1, 's', centre('s'), 3);
+    await stream(1, centre('s'), 60);
+    press(0, 't', centre('t'), 4);
+    await stream(1, elsewhere, 60);
+    release(1, 's', centre('s'), 3);
+    await stream(1, elsewhere, 60);
+    release(0, 't', centre('t'), 4);
+    await stream(1, elsewhere, 100);
+    expect(sent().join('')).toBe('test');
+    expect(shadowOf(popup)!.querySelectorAll('.key.down')).toHaveLength(0);
+  });
+
+  it('laser 0 holds Backspace while laser 1 moves: it repeats until released', async () => {
+    const { press, release, stream, sent, centre } = await twoLasers();
+    const elsewhere = centre(' ');
+    press(0, 'Backspace');
+    await stream(1, elsewhere, 2000);
+    const held = backspaces(sent());
+    expect(held).toBeGreaterThan(20);
+    release(0, 'Backspace');
+    await stream(1, elsewhere, 500);
+    expect(backspaces(sent())).toBe(held);
+  });
+
+  it('laser 0 holds a letter for its alternates while laser 1 moves: its pick stays its own', async () => {
+    const { popup, press, release, stream, sent, centre } = await twoLasers();
+    const shadow = shadowOf(popup)!;
+    press(0, 'e');
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    const cells = [...shadow.querySelectorAll<HTMLElement>('.alts .key')];
+    expect(cells.map((c) => c.textContent).slice(0, 3)).toEqual(['e', 'è', 'é']);
+    const elsewhere = centre(' ');
+    Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true, value: (x: number) => (x === elsewhere.x ? [cells[2]] : []) });
+    await stream(1, elsewhere, 300); // laser 1 over é
+    release(0, 'e');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sent().join('')).toBe('e');
+  });
+
+  it('laser 1 taking over mid-swipe from laser 0 ends the swipe: the rest of its path never comes, and it types nothing', async () => {
+    const { popup, requests, press, release, moveOn, stream, sent, centre } = await twoLasers();
+    const h = centre('h');
+    const e = centre('e');
+    press(0, 'h');
+    moveOn(0, 'h', h, e);
+    expect(shadowOf(popup)!.querySelector('.trail')).not.toBeNull();
+    await stream(1, { x: e.x + 30, y: e.y }, 100); // laser 1 arrives; laser 0's moves stop
+    expect(shadowOf(popup)!.querySelector('.trail')).toBeNull();
+    release(0, 'h', e);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(requests.filter((r) => r.op === 'swipe' && !r.prepare)).toEqual([]);
+    expect(sent()).toEqual([]);
+  });
+
+  // The rule for every keyboard that swipes, on its Latin letters: English, and the Japanese keyboards' 英数 page.
+  it.each([['en/english', []], ['ja/romaji', ['eisu']], ['ja/jis', ['eisu']], ['ja/12key', ['eisu']]] as const)(
+    '%s: each laser swipes while it is the one moving, resting on a letter on the way; the other is forgotten when it leaves', async (keyboard, toLatin) => {
+      const { popup, press, release, moveOn, stream, at, mark, centre, sent } = await twoLasers(keyboard, toLatin);
+      const h = centre('h');
+      const l = centre('l');
+      const o = centre('o');
+      const swipeHello = async (hand: number) => {
+        at(hand, h);
+        press(hand, 'h');
+        moveOn(hand, 'h', h, l);
+        await stream(hand, l, 1000); // resting on l: reports, no touch moves
+        moveOn(hand, 'h', l, o, 3);
+        release(hand, 'h', o);
+        await vi.advanceTimersByTimeAsync(200);
+      };
+      await swipeHello(1); // laser 0 on the keyboard too, unheard while laser 1 moves
+      mark(1); // laser 1 leaves the keyboard
+      await swipeHello(0);
+      await tap(popup, ' ');
+      expect(sent().join('')).toBe('hello hello ');
+    });
+});
+
 describe('swipe typing on the Korean keyboard', () => {
   /**
    * The Korean keyboard with swipe on, in a game (each syllable composed in the field) unless `status`
