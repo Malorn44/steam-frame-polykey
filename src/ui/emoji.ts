@@ -482,7 +482,7 @@ export const createEmojiView = (
     lastTouchAt = now();
     tickDue = false;
     toneBox = openHoldPopup(doc, shadow, root, at, variants,
-      { width: cellSize, height: cellSize }, last, false, '', () => { tickDue = true; });
+      { width: cellSize, height: cellSize }, last, 'keep', '', () => { tickDue = true; });
   };
   const pickTone = (x: number, y: number): void => toneBox?.pickAt(x, y);
 

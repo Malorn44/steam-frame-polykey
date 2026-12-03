@@ -658,20 +658,21 @@ export const createView = (
     popup = null;
   };
   /**
-   * A row of alternates above the held key (below it on the top row), starting on the key itself.
+   * A row of alternates above the held key (below it on the top row): one is picked as it opens, of several none.
    * Holding 🌐: the keyboards by name, picked by id.
    */
   const openPopup = (entry: Entry, startX: number | null, startY: number | null): void => {
     const menu = entry.key.type === 'action' && entry.key.action === 'next-keyboard' && keyboardMenu && keyboardMenu.ids.length > 1
       ? keyboardMenu : null;
     const texts = menu ? [...menu.names] : alternates(kanaSide(entry.key, !latinKeys()), mods);
-    if (texts.length < 2) return;
+    if (!texts.length) return;
     const at = entry.el.getBoundingClientRect();
     const width = menu ? Math.min(150, (root.getBoundingClientRect().width - 8) / texts.length || 150) : at.width * POPUP_SCALE;
     const size = { width, height: at.height * POPUP_SCALE };
     const start = startX !== null && startY !== null ? { x: startX, y: startY } : null;
     pickMoved = false;
-    popup = { hold: openHoldPopup(doc, shadow, root, at, texts, size, start, true, menu ? 'menu' : '', () => { pickMoved = true; }),
+    const rule = menu || texts.length === 1 ? 'cancel' : 'choose';
+    popup = { hold: openHoldPopup(doc, shadow, root, at, texts, size, start, rule, menu ? 'menu' : '', () => { pickMoved = true; }),
       texts: menu ? [...menu.ids] : texts, key: entry.key };
   };
   const pickAt = (x: number, y: number): void => popup?.hold.pickAt(x, y);

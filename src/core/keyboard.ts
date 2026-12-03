@@ -56,11 +56,31 @@ export const kanaSide = (key: KeyDef, kanaMode: boolean): KeyDef =>
 /** A flicked character with Shift and Caps (a letter on the 12-key's ABC keys: a/A is Shift). */
 export const flickText = (text: string, mods: Mods): string => charText({ char: text }, mods);
 
+const capitals = new Map<string, string>();
+/**
+ * Text in capitals, a character for a character: each one's upper case, or where that is longer (ß: SS)
+ * the character whose lower case it is (ẞ), else itself. Each such capital is in the BMP.
+ */
+const capital = (text: string): string => Array.from(text, (c) => {
+  const upper = c.toUpperCase();
+  if (Array.from(upper).length === 1) return upper;
+  let found = capitals.get(c);
+  if (found === undefined) {
+    found = c;
+    for (let code = 0; code < 0x10000 && found === c; code++) {
+      const u = String.fromCharCode(code);
+      if (u !== c && u.toLowerCase() === c) found = u;
+    }
+    capitals.set(c, found);
+  }
+  return found;
+}).join('');
+
 /** The text a char key types with the current Shift and Caps. */
 export const charText = (key: { char: string; shift?: string }, mods: Mods): string => {
-  const letter = key.char.toLowerCase() !== key.char.toUpperCase();
+  const letter = key.char.toLowerCase() !== capital(key.char);
   const upper = letter ? on(mods.shift) !== mods.caps : on(mods.shift);
-  return upper ? key.shift ?? key.char.toUpperCase() : key.char;
+  return upper ? key.shift ?? capital(key.char) : key.char;
 };
 
 const heldModifiers = (mods: Mods, withShift: boolean): number[] => [
@@ -109,19 +129,19 @@ export const press = (mods: Mods, pressed: KeyDef): { mods: Mods; effects: Effec
 };
 
 /**
- * What a long press offers: the key's own text, its Shift character (not for letters: their capital is
- * not a variant), then its listed variants, all in the current case. Fewer than two: nothing to choose.
+ * What a long press offers: the key's other Shift level (not a letter's capital: that is no variant), then
+ * its listed variants, in the current case; never what the key types already. None: nothing to choose.
  */
 export const alternates = (pressed: KeyDef, mods: Mods): string[] => {
   const key = resolveKey(pressed, mods);
   if (key.type !== 'char') return [];
   const main = charText(key, mods);
-  const letter = key.char.toLowerCase() !== key.char.toUpperCase();
-  const shifted = key.shift ?? key.char.toUpperCase();
+  const letter = key.char.toLowerCase() !== capital(key.char);
+  const shifted = key.shift ?? capital(key.char);
   const upper = main === shifted && main !== key.char;
   const other = letter ? [] : [main === shifted ? key.char : shifted];
-  const variants = (key.long ?? []).map((v) => (upper ? v.toUpperCase() : v));
-  return [...new Set([main, ...other, ...variants])];
+  const variants = (key.long ?? []).map((v) => (upper ? capital(v) : v));
+  return [...new Set([...other, ...variants])].filter((text) => text !== main);
 };
 
 /** Typing a chosen alternate: plain text, and one-shot modifiers are used up. */

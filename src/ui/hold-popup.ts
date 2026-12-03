@@ -15,6 +15,13 @@ export const HOLD_POPUP_CSS = `
 .alts .key.pick { background-color: var(--accent); background-image: none; color: var(--accent-text); }
 `;
 
+/**
+ * Where the pick may be: 'keep' always on a choice (skin tones); 'cancel' also on none once the laser is
+ * well away (the keyboards menu, a key's one alternate); 'choose' also on none while the laser is on the
+ * held key, where it starts (a key's alternates: released there, it types nothing).
+ */
+export type PickRule = 'keep' | 'cancel' | 'choose';
+
 export interface HoldPopup {
   /** The picked choice's index, or -1 (moved away: release cancels). */
   readonly pick: number;
@@ -24,7 +31,7 @@ export interface HoldPopup {
 
 /**
  * Open a row of `texts` above `held` (below it when there is no room), inside `root`, each cell
- * `size` px. It starts on the cell above the laser at (x, y), so the pick never flashes on the first.
+ * `size` px. It starts where the laser at (x, y) picks, so the pick never flashes on the first.
  */
 export const openHoldPopup = (
   doc: Document,
@@ -34,8 +41,7 @@ export const openHoldPopup = (
   texts: readonly string[],
   size: { width: number; height: number },
   start: { x: number; y: number } | null,
-  /** Whether moving well away picks nothing (keys); skin tones always keep a pick. */
-  cancelable = true,
+  rule: PickRule = 'cancel',
   /** An extra class for the row ('menu': the keyboards menu). */
   variant = '',
   /** Called when the pick moves onto another choice (not when it opens): for a haptic tick. */
@@ -75,19 +81,23 @@ export const openHoldPopup = (
       setPick(direct);
       return;
     }
+    if (rule === 'choose' && x >= held.left && x < held.right && y >= held.top && y < held.bottom) {
+      setPick(-1);
+      return;
+    }
     const rects = cells.map((c) => c.getBoundingClientRect());
     const first = rects[0];
     if (!first || first.width === 0) return; // not laid out: keep the current pick
     const top = Math.min(first.top, held.top);
     const bottom = Math.max(first.bottom, held.bottom);
-    if (cancelable && (y < top - first.height || y > bottom + first.height)) {
+    if (rule !== 'keep' && (y < top - first.height || y > bottom + first.height)) {
       setPick(-1);
       return;
     }
     const index = rects.findIndex((r) => x < r.right);
     setPick(index < 0 ? rects.length - 1 : index);
   };
-  setPick(0);
+  setPick(rule === 'choose' ? -1 : 0);
   if (start) pickAt(start.x, start.y);
   opened = true;
   return {
