@@ -220,6 +220,26 @@ describe('keyForChar', () => {
   });
 });
 
+describe('a second script', () => {
+  it('in the keyboard\'s own mode a key types its own script: Shift its kanaShift, else its capital; Caps a letter\'s capital', () => {
+    const own = (key: KeyDef, ...mods: KeyDef[]) => texts(...mods, kanaSide(key, true));
+    const q: KeyDef = { type: 'char', char: 'q', kana: 'й' };
+    const nu: KeyDef = { type: 'char', char: '1', shift: '!', kana: 'ぬ' };
+    const slash: KeyDef = { type: 'char', char: '/', shift: '?', kana: '.', kanaShift: ',' };
+    expect([own(q), own(q, mod('shift')), own(q, mod('caps')), own(nu, mod('shift')), own(slash, mod('shift')), own(slash, mod('caps'))])
+      .toEqual(['й', 'Й', 'Й', 'ぬ', ',', '.']);
+    expect(kanaSide(q, false)).toBe(q); // the Latin mode: its Latin legends
+  });
+
+  it('its own side keeps the rest of the key (Caps, Fn, held variants unless it has kanaLong); the AltGr and dead levels are the Latin side\'s', () => {
+    const eight: KeyDef = { type: 'char', char: '8', shift: '*', kana: '8', kanaShift: '*', long: ['₽'], hint: '₽', shiftLock: false,
+      altgr: '[', dead: ['altgr'], fn: 'F8', w: 1.5 };
+    expect(kanaSide(eight, true)).toEqual({ type: 'char', char: '8', shift: '*', long: ['₽'], hint: '₽', shiftLock: false, fn: 'F8', w: 1.5 });
+    expect(kanaSide({ type: 'char', char: 't', kana: 'е', long: ['ţ'], kanaLong: ['ё'] }, true)).toEqual({ type: 'char', char: 'е', long: ['ё'] });
+    expect(alternates(kanaSide(eight, true), NO_MODS)).toEqual(['*', '₽']);
+  });
+});
+
 describe('alternates', () => {
   const e: KeyDef = { type: 'char', char: 'e', long: ['é', 'è'] };
   it('lists the key\'s other Shift level (not a letter\'s capital), then its variants, in the current case; never what it types', () => {

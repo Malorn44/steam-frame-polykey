@@ -184,6 +184,23 @@ describe('long press', () => {
     vi.useRealTimers();
   });
 
+  it('a held key offers its variants in its second script\'s mode too: its kanaLong there, if any, its long in Latin', () => {
+    vi.useFakeTimers();
+    const layout: Layout = { id: 'mine/script', name: 'Script', rows: [[
+      { type: 'char', char: '8', shift: '*', kana: '8', kanaShift: ',', long: ['₽'] },
+      { type: 'char', char: 't', kana: 'е', long: ['ţ'], kanaLong: ['ё'] },
+    ]] };
+    const offered = (latin: boolean, k: string) => {
+      const { shadow, keyOf } = drawView(layout, { latin });
+      touch(keyOf(k), 'touchstart');
+      vi.advanceTimersByTime(HOLD_MS);
+      return [...shadow.querySelectorAll('.alts .key')].map((c) => c.textContent);
+    };
+    expect([offered(false, '8'), offered(true, '8'), offered(false, 't'), offered(true, 't')])
+      .toEqual([[',', '₽'], ['*', '₽'], ['ё'], ['ţ']]);
+    vi.useRealTimers();
+  });
+
   it('picks by horizontal position beside the key; on the key, or far away, none', () => {
     vi.useFakeTimers();
     const { keyIn, shadow, pressed, chosen } = setup();

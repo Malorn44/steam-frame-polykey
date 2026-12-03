@@ -661,6 +661,27 @@ describe('swipe typing on the Japanese keyboards (英数 only)', () => {
   });
 });
 
+describe('swipe typing in a second script', () => {
+  it('swipes over the letters the mode types: its own script in its first mode, the Latin legends in its Latin mode', async () => {
+    const boot = bundledBoot();
+    // ж's Latin legend is ;, not a letter: only its Cyrillic side swipes.
+    boot.catalog.layouts['mine/script'] = { id: 'mine/script', name: 'Script', toolbar: [{ type: 'action', action: 'hide' }],
+      rows: [[{ type: 'char', char: 'q', kana: 'й' }, { type: 'char', char: 'w', kana: 'ц' }, { type: 'char', char: ';', shift: ':', kana: 'ж' },
+        { type: 'action', action: 'mode', label: 'РУ/EN' }]] };
+    boot.catalog.keyboards['mine/script'] = { id: 'mine/script', name: 'Script', layout: 'mine/script', options: { swipe: false }, features: { swipe: {} },
+      modes: [{ id: 'own', lexicon: 'mine/words' }, { id: 'latin', latin: true, lexicon: 'en/words' }] };
+    const t = setup({ boot, keyboards: ['mine/script'], options: { 'mine/script': { swipe: true } },
+      sidecar: (req) => (req.op === 'swipe' || req.op === 'suggest' ? { ok: true, words: req.op === 'swipe' && !req.prepare ? ['жй'] : [] } : undefined) });
+    const asked = (prepare: boolean) => t.requests.filter((r) => r.op === 'swipe' && !r.prepare === !prepare)
+      .map((r) => [r.lexicon, Object.keys(r['keys'] as object).sort().join('')]);
+    await swipe(t.popup, ';', 'q');
+    await tap(t.popup, 'mode');
+    await swipe(t.popup, 'q', 'w');
+    expect(asked(false)).toEqual([['mine/words', 'жйц'], ['en/words', 'qw']]);
+    expect(asked(true)).toEqual([['mine/words', 'жйц'], ['en/words', 'qw']]);
+  });
+});
+
 describe('swipe typing on the Korean keyboard', () => {
   /**
    * The Korean keyboard with swipe on, in a game (each syllable composed in the field) unless `status`
@@ -1309,6 +1330,26 @@ describe('the mode key', () => {
     await tap(popup, 'k');
     await tap(popup, 'a');
     expect([pre(), key(popup, 'mode').textContent]).toEqual(['か', 'ABC']);
+  });
+
+  it('on a keyboard that types at once, switches its keys between their own script and their Latin legends', async () => {
+    const boot = bundledBoot();
+    // Keys with Latin and Cyrillic legends, and a mode key marking the mode it is in.
+    boot.catalog.layouts['mine/script'] = { id: 'mine/script', name: 'Script', toolbar: [{ type: 'action', action: 'hide' }],
+      rows: [[{ type: 'char', char: 'q', kana: 'й' }, { type: 'char', char: 'c', kana: 'с' }, { type: 'char', char: '/', shift: '?', kana: '.', kanaShift: ',' },
+        { type: 'mod', mod: 'shift' }, { type: 'mod', mod: 'ctrl' }, { type: 'action', action: 'mode', legends: { c: { parts: ['РУ', 'EN'] } } }]] };
+    boot.catalog.keyboards['mine/script'] = { id: 'mine/script', name: 'Script', layout: 'mine/script', modes: [{ id: 'own' }, { id: 'latin', latin: true }] };
+    const { popup, sent, state } = setup({ boot, keyboards: ['mine/script'] });
+    const shows = () => [key(popup, 'q').querySelector('.s-dual')?.textContent, key(popup, 'mode').querySelector('.part.now')?.textContent];
+    expect(shows()).toEqual(['й', 'РУ']);
+    for (const k of ['q', 'shift', 'c', '/', 'shift', '/']) await tap(popup, k);
+    await tap(popup, 'mode');
+    expect(shows()).toEqual(['q', 'EN']);
+    for (const k of ['q', 'shift', 'c', '/', 'mode', 'q']) await tap(popup, k);
+    expect(sent().join('')).toBe('йС.,qC/й');
+    await tap(popup, 'ctrl');
+    await tap(popup, 'c'); // a shortcut is the Latin key's: Ctrl+C
+    expect(state.keyEvents).toEqual([[MODIFIER.ctrl, true], [6, true], [6, false], [MODIFIER.ctrl, false]]);
   });
 });
 

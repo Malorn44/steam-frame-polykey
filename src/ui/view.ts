@@ -329,6 +329,8 @@ export const createView = (
   let other = otherLetters;
   /** Romaji input: JIS keys type their Latin legends in かな mode too. */
   const latinKeys = (): boolean => latin || romaji;
+  /** A key as the mode types it: its kana (a second script) in the keyboard's own mode. */
+  const typedSide = (key: KeyDef): KeyDef => kanaSide(key, !latinKeys());
   const dotted = new Set(Array.from(layout.dotted ?? ''));
   const iconSet: IconSet = layout.iconSet ?? (layout.large ? 'phone' : 'desktop');
   /** A dotted box round a legend: a full-width character's box is its whole cell. */
@@ -633,9 +635,10 @@ export const createView = (
   const letterCentres = (): Record<string, [number, number]> => {
     const out: Record<string, [number, number]> = {};
     for (const { el, key } of keys) {
-      if (!swipeLetter(key)) continue;
+      const side = typedSide(key);
+      if (!swipeLetter(side)) continue;
       const r = el.getBoundingClientRect();
-      out[key.char.toLowerCase()] = [Math.round((r.left + r.width / 2) * 10) / 10, Math.round((r.top + r.height / 2) * 10) / 10];
+      out[side.char.toLowerCase()] = [Math.round((r.left + r.width / 2) * 10) / 10, Math.round((r.top + r.height / 2) * 10) / 10];
     }
     return out;
   };
@@ -666,7 +669,7 @@ export const createView = (
   const openPopup = (entry: Entry, startX: number | null, startY: number | null): void => {
     const menu = entry.key.type === 'action' && entry.key.action === 'next-keyboard' && keyboardMenu && keyboardMenu.ids.length > 1
       ? keyboardMenu : null;
-    const texts = menu ? [...menu.names] : alternates(kanaSide(entry.key, !latinKeys()), mods);
+    const texts = menu ? [...menu.names] : alternates(typedSide(entry.key), mods);
     if (!texts.length) return;
     const at = entry.el.getBoundingClientRect();
     const width = menu ? Math.min(150, (root.getBoundingClientRect().width - 8) / texts.length || 150) : at.width * POPUP_SCALE;
@@ -715,7 +718,7 @@ export const createView = (
     repeated = false;
     endSwipe(false);
     // A letter may start a swipe; not while Ctrl, Alt, Super or Fn makes it a shortcut.
-    if (onSwipe && start && held && swipeLetter(held.key) && (canSwipe?.() ?? true)
+    if (onSwipe && start && held && swipeLetter(typedSide(held.key)) && (canSwipe?.() ?? true)
       && mods.ctrl === 'off' && mods.alt === 'off' && mods.super === 'off' && mods.fn === 'off') {
       swipe = { start, points: [start], rect: held.el.getBoundingClientRect(), on: false };
     }

@@ -29,13 +29,14 @@ export type LegendDefs = Partial<Record<LegendSlot, LegendDef>>;
 /** A char key's levels, by the field each is typed from: none, Shift, AltGr, Shift+AltGr. */
 export type Level = 'char' | 'shift' | 'altgr' | 'shiftAltgr';
 /**
- * A key. On a JIS key, char and shift are its Latin legends (typed in 英数 mode) and kana and kanaShift
- * its kana legends (typed in かな mode). altgr and shiftAltgr are typed with AltGr, and Shift+AltGr. A pack
- * may leave out char, and the loader makes it cycle[0].
+ * A key. On a key with a second script (a JIS key, a Cyrillic one), char and shift are its Latin legends
+ * (typed in the keyboard's Latin mode, 英数) and kana, kanaShift and kanaLong its own (typed in its first mode, かな).
+ * altgr and shiftAltgr are typed with AltGr, and Shift+AltGr. A pack may leave out char, and the loader
+ * makes it cycle[0].
  */
 export type CharKey = {
   type: 'char'; char: string; shift?: string; long?: string[]; label?: string; icon?: string | null; legends?: LegendDefs; w?: number; fn?: FnKey;
-  kana?: string; kanaShift?: string; altgr?: string; shiftAltgr?: string;
+  kana?: string; kanaShift?: string; kanaLong?: string[]; altgr?: string; shiftAltgr?: string;
   /** Its levels that are dead keys: they type nothing, and their mark composes with the next key's text. */
   dead?: Level[];
   /** A small legend in the top right corner (what a long press offers, e.g. the digit on q). */
