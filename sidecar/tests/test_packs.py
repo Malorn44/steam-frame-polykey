@@ -222,12 +222,12 @@ def test_ids_must_live_in_their_namespace_folder(tmp_path):
 def test_a_keyboard_needs_its_layout(tmp_path):
     write(
         tmp_path / "packs",
-        "fr/azerty.json",
-        {"schemaVersion": 1, "kind": "keyboard", "id": "fr/azerty", "name": "Français", "layout": "fr/azerty"},
+        "mine/azerty.json",
+        {"schemaVersion": 1, "kind": "keyboard", "id": "mine/azerty", "name": "AZERTY", "layout": "mine/azerty"},
     )
     boot = load(tmp_path)
-    assert "fr/azerty" not in boot["catalog"]["keyboards"]
-    assert boot["errors"] == ["fr/azerty: layout fr/azerty not found"]
+    assert "mine/azerty" not in boot["catalog"]["keyboards"]
+    assert boot["errors"] == ["mine/azerty: layout mine/azerty not found"]
 
 
 def test_a_keyboard_extends_another(tmp_path):
@@ -477,17 +477,18 @@ def test_a_language_is_named_by_its_code_and_lives_in_its_folder(tmp_path):
     write(
         tmp_path / "packs", "de/language.json", language("de", letters="ABC", labels={"confirm": "OK"}, dictation="de")
     )
-    write(tmp_path / "packs", "mine/language.json", language("fr"))
-    write(tmp_path / "packs", "es/language.json", language("es", labels={"Convert!": "x"}))
-    write(tmp_path / "packs", "pt/language.json", language("pt", letters="abcdefghi"))
+    # The broken ones in codes no keyboard will bundle: ISO 639's for private use (qaa-qtz).
+    write(tmp_path / "packs", "mine/language.json", language("qaa"))
+    write(tmp_path / "packs", "qab/language.json", language("qab", labels={"Convert!": "x"}))
+    write(tmp_path / "packs", "qac/language.json", language("qac", letters="abcdefghi"))
     boot = load(tmp_path)
     assert boot["catalog"]["languages"]["de"]["labels"] == {"confirm": "OK"}
     assert boot["errors"] == [
-        "es/language.json: /labels: unknown field Convert!",
         "mine/language.json: /id: must be mine (the folder name)",
-        "pt/language.json: /letters: too long",
+        "qab/language.json: /labels: unknown field Convert!",
+        "qac/language.json: /letters: too long",
     ]
-    assert "de" in boot["catalog"]["languages"] and not {"es", "fr", "pt"} & set(boot["catalog"]["languages"])
+    assert "de" in boot["catalog"]["languages"] and not {"qaa", "qab", "qac"} & set(boot["catalog"]["languages"])
 
 
 def test_a_language_of_yours_replaces_the_bundled_one(tmp_path):
