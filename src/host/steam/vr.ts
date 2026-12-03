@@ -8,7 +8,9 @@
 // to the other. Each trigger press is one touch (one at a time, from either hand, with no hand on it),
 // and only the laser moving gets touch moves. Each press and release also sends one report with
 // `active` false from that hand, a few ms either side of the touch's start or end, at a point that
-// means nothing: that is how a press's hand is known.
+// means nothing: that is how a press's hand is known. The laser not being moved still sends a lone
+// report now and then, at its own point, between two of the moving laser's (most often just after its
+// release): it has not taken over, so it is dropped.
 
 import type { ThemeColors } from '../../core/catalog.js';
 
@@ -54,6 +56,10 @@ export const onCursor = (win: Window, fn: (laser: Laser) => void): (() => void) 
   let marked: { hand: number; at: number } | null = null;
   // The touch down, and whose trigger it is; another touch's end leaves it down.
   let down: { touch: number | undefined; hand: number | undefined; at: number } | null = null;
+  // The laser Steam is moving, and whose the last active report was: another laser takes over with
+  // two reports in a row.
+  let moving: number | undefined;
+  let last: number | undefined;
   const touchOf = (e: Event): number | undefined => (e as TouchEvent).changedTouches?.[0]?.identifier;
   const start = (e: Event): void => {
     const at = Date.now();
@@ -66,7 +72,12 @@ export const onCursor = (win: Window, fn: (laser: Laser) => void): (() => void) 
     const registration = openVr(win)?.VROverlay?.RegisterForCursorMovement?.((hand, flag, x, y) => {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       const active = flag !== false;
-      if (!active) {
+      if (active) {
+        const lone = moving !== undefined && hand !== moving && hand !== last;
+        last = hand;
+        if (lone) return;
+        moving = hand;
+      } else {
         const at = Date.now();
         if (down && at - down.at <= MARK_MS) down.hand = hand; // the press's own, just after its touch
         else if (down?.hand === hand) down = null; // its release (the touch's end may not reach the window)

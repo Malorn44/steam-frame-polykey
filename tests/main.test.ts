@@ -678,6 +678,43 @@ describe('two lasers, as Steam sends them', () => {
     expect([...seen]).not.toContain('q'); // where the reports say, which means nothing
   });
 
+  it('laser 0 types while laser 1 rests on a key: laser 0\'s lone report after each release neither hovers nor ticks', async () => {
+    const { popup, press, mark, at, stream, sent, ticks, centre, hovered } = await twoLasers();
+    const shadow = shadowOf(popup)!;
+    Object.defineProperty(shadow, 'elementsFromPoint', { configurable: true, value: (x: number, y: number) => [...shadow.querySelectorAll('.key')]
+      .filter((el) => { const r = el.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }) });
+    const space = centre(' ');
+    await stream(1, space, 100);
+    ticks.length = 0;
+    const seen = new Set(hovered());
+    for (const id of ['h', 'i']) {
+      press(0, id);
+      await stream(1, space, 150);
+      // As measured: the release's own report, its touch end, then one report from laser 0 where it points.
+      mark(0);
+      touch(key(popup, id), 'touchend', centre(id).x, centre(id).y);
+      vi.advanceTimersByTime(4);
+      at(0, centre(id));
+      hovered().forEach((k) => seen.add(k));
+      await stream(1, space, 100);
+    }
+    expect(sent().join('')).toBe('hi');
+    expect(ticks).toEqual([0, 0]); // each key's tick, on laser 0's controller only
+    expect([...seen]).toEqual([' ']); // laser 1's key all along
+  });
+
+  it('laser 0\'s lone report in the middle of laser 1\'s swipe has not taken over: the swipe types', async () => {
+    const { press, release, moveOn, at, centre, sent } = await twoLasers();
+    const [h, l, o] = [centre('h'), centre('l'), centre('o')];
+    press(1, 'h');
+    moveOn(1, 'h', h, l);
+    at(0, centre(' '));
+    moveOn(1, 'h', l, o, 3);
+    release(1, 'h', o);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sent().join('')).toBe('hello');
+  });
+
   it('two-hand typing, hands alternating with laser 1 moving, after a swipe too: every tap types, at once', async () => {
     const { popup, press, release, moveOn, stream, centre, sent } = await twoLasers();
     const tapWith = async (hand: number, id: string) => {

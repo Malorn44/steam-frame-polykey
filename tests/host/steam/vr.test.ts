@@ -74,9 +74,11 @@ describe('haptic and onCursor', () => {
       move(0, false);
       at('touchstart', 2);
       move(1);
+      move(0); // laser 0 takes over: two reports in a row
       move(0);
       move(0, false);
       at('touchend', 3);
+      move(1);
       move(1);
       expect(seen).toEqual({ 0: [true], 1: [true, false, true] });
     });
@@ -88,6 +90,7 @@ describe('haptic and onCursor', () => {
       vi.advanceTimersByTime(2);
       move(1, false);
       move(0);
+      move(1);
       move(1);
       expect(seen).toEqual({ 0: [false], 1: [true] });
     });
@@ -121,7 +124,23 @@ describe('haptic and onCursor', () => {
       at('touchstart');
       move(0);
       move(1);
+      move(1);
       expect(seen).toEqual({ 0: [true], 1: [true] });
     });
+  });
+
+  it('drop a lone report from the laser not being moved: it takes over only with two in a row', () => {
+    const { win, move } = steamWindow();
+    const seen: string[] = [];
+    onCursor(win, ({ hand, active }) => seen.push(`${hand}${active ? '' : ' press'}`));
+    const report = (hand: number, active = true) => move(hand, active, 300, 40);
+    report(1);
+    report(0, false); // laser 0's release, then its lone report, as measured on the Frame
+    report(0);
+    report(1);
+    report(0);
+    report(0);
+    report(1);
+    expect(seen).toEqual(['1', '0 press', '1', '0']);
   });
 });
