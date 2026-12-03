@@ -74,9 +74,16 @@ describe('keyLegends', () => {
       expect([shown(square, mods(), altgr), big(square, mods({ shift: 'once' }))]).toEqual([{ arrangement: 'quad', bl: '²' }, []]); // an empty Shift level
     });
 
+    it('a dead level\'s mark is drawn in the dead tone', () => {
+      const acute: KeyDef = { type: 'char', char: '´', shift: '`', dead: ['char', 'shift'] };
+      expect(keyLegends(acute, mods(), altgr).slots).toMatchObject({ bl: { text: '´', size: 'dual', tone: 'dead' }, tl: { text: '`', size: 'legend', tone: 'dead' } });
+      const plus: KeyDef = { type: 'char', char: '+', shift: '*', altgr: '~', dead: ['altgr'] };
+      expect(keyLegends(plus, mods(), altgr).slots).toMatchObject({ bl: { text: '+', tone: 'text' }, br: { text: '~', tone: 'dead' } });
+    });
+
     it('Fn legends are hidden at rest: Esc and F1 show only while Fn is on', () => {
       const one: KeyDef = { type: 'char', char: '1', shift: '!', altgr: '¹', fn: { type: 'key', key: 'F1' } };
-      const caret: KeyDef = { type: 'char', char: '^', shift: '°', fn: { type: 'key', key: 'Escape' } };
+      const caret: KeyDef = { type: 'char', char: '^', shift: '°', dead: ['char'], fn: { type: 'key', key: 'Escape' } };
       expect([shown(one, mods(), altgr), shown(caret, mods(), altgr)])
         .toEqual([{ arrangement: 'quad', tl: '!', bl: '1', br: '¹' }, { arrangement: 'quad', tl: '°', bl: '^' }]);
       expect([shown(one, mods({ fn: 'once' }), altgr), shown(caret, mods({ fn: 'once' }), altgr)])

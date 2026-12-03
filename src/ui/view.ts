@@ -5,7 +5,7 @@
 
 import { normalizeKey, type CharKey, type KeyDef, type Layout, type Tall, type Theme } from '../core/catalog.js';
 import type { MicState } from '../core/dictation.js';
-import { NO_MODS, alternates, flickText, kanaSide, modState, type Mods } from '../core/keyboard.js';
+import { NO_MODS, alternates, deadMarks, flickText, kanaSide, modState, type Mods } from '../core/keyboard.js';
 import { HOLD_MS, RELEASE_LOST_MS, REPEAT_DELAY_MS, REPEAT_MS, REPEAT_QUIET_MS, SLOP_PX, touchGuard } from '../core/interaction.js';
 import { DIRECTIONS, flickDirection } from '../core/kana.js';
 import { keyLegends, type KeyLegends, type Legend, type SlotName } from '../core/legends.js';
@@ -140,6 +140,7 @@ const CSS = `
 .key .s-dual .mark { --mark-size: var(--size-mark); }
 .key .t-legend { color: var(--legend); }
 .key .t-fn { color: var(--fn); }
+.key .t-dead { color: var(--accent); }
 .key .t-text { color: var(--text); }
 .key.tri .lbl, .key.stack .lbl { position: absolute; bottom: 5px; left: 0; right: 0; text-align: center; }
 .key[data-k="fn"] { color: var(--fn); }
@@ -912,6 +913,7 @@ export const createView = (
       for (const entry of keys) {
         const { el, key } = entry;
         if (key.type === 'action') el.classList.toggle('on', active.has(el.dataset['k'] ?? '')); // in its mode (英数, 한자 while converting)
+        if (key.type === 'char') el.classList.toggle('on', mods.dead !== '' && deadMarks(key).includes(mods.dead)); // a dead key waiting
         if (key.type === 'mod') {
           const state = modState(mods, key.mod);
           el.classList.toggle('on', state.on);

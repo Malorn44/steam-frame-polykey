@@ -387,6 +387,20 @@
           "$ref": "#/$defs/char",
           "description": "Typed with Shift and AltGr; without it, they type nothing on this key."
         },
+        "dead": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "char",
+              "shift",
+              "altgr",
+              "shiftAltgr"
+            ]
+          },
+          "description": "Its levels (by field) that are dead keys: one types nothing and waits, then its mark composes with the next key's text (´ then e: é). Where they make no one character (^ then x), the mark comes first; Space types the mark alone, and another dead key both marks."
+        },
         "shiftLock": {
           "type": "boolean",
           "description": "Whether Caps Lock shifts it; default: its layout's shiftLock, else only a letter whose Shift is its capital (not Italian è, with é on Shift)."
@@ -749,6 +763,18 @@
         "shiftLock": {
           "type": "boolean",
           "description": "Caps Lock is a Shift Lock, as on German and French keyboards: it shifts digits and punctuation too, every char key but those whose own shiftLock is false."
+        },
+        "deadKeys": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^.{1,4}$": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "description": "The characters each dead key's mark composes, as on Windows (German: {\"^\": \"âêîôûÂÊÎÔÛ\"}). Each is typed by the mark and then what it is made from: itself without its last mark (á from a, ç from c). Anything else follows the mark (^y: \"^y\"); a mark not listed composes nothing."
         }
       }
     },

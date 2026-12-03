@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { KeyDef, ModName } from '../../src/core/catalog.js';
+import type { KeyDef, Layout, ModName } from '../../src/core/catalog.js';
 import { CLIPBOARD_CHORDS, MODIFIER, NAMED_CODES, keyForChar } from '../../src/core/keycodes.js';
 import { NO_MODS, alternates, kanaSide, keyLabel, modState, press, pressText, type Mods } from '../../src/core/keyboard.js';
 
@@ -9,17 +9,19 @@ const backquote: KeyDef = { type: 'char', char: '`', shift: '~', fn: { type: 'ke
 const mod = (m: ModName): KeyDef => ({ type: 'mod', mod: m });
 const named = (key: 'Backspace' | 'ArrowLeft' | 'Escape' | 'Delete'): KeyDef => ({ type: 'key', key });
 
-/** Press keys in order, collecting effects. */
-const run = (...keys: KeyDef[]) => {
+/** Press keys in order, collecting effects; dead keys compose what deadKeys lists. */
+const runOn = (deadKeys: Layout['deadKeys'], keys: KeyDef[]) => {
   let mods: Mods = NO_MODS;
   const effects = keys.flatMap((key) => {
-    const result = press(mods, key);
+    const result = press(mods, key, deadKeys);
     mods = result.mods;
     return result.effects;
   });
   return { mods, effects };
 };
-const texts = (...keys: KeyDef[]) => run(...keys).effects.map((e) => (e.kind === 'text' ? e.text : `[${e.kind}]`)).join('');
+const run = (...keys: KeyDef[]) => runOn(undefined, keys);
+const textOf = ({ effects }: ReturnType<typeof run>) => effects.map((e) => (e.kind === 'text' ? e.text : `[${e.kind}]`)).join('');
+const texts = (...keys: KeyDef[]) => textOf(run(...keys));
 
 describe('typing', () => {
   it('types characters as text', () => {
@@ -106,6 +108,49 @@ describe('AltGr', () => {
   it('is never sent: it presses no key, and a chord takes the key\'s own character', () => {
     expect(run(mod('altgr'), mod('altgr'), mod('altgr')).effects).toEqual([]);
     expect(run(mod('altgr'), mod('ctrl'), qAt).effects).toEqual([{ kind: 'chord', events: [[MODIFIER.ctrl, true], [20, true], [20, false], [MODIFIER.ctrl, false]] }]);
+  });
+});
+
+describe('dead keys', () => {
+  const acute: KeyDef = { type: 'char', char: '´', shift: '`', dead: ['char', 'shift'] };
+  const caret: KeyDef = { type: 'char', char: '^', shift: '¨', dead: ['char', 'shift'] };
+  const tilde: KeyDef = { type: 'char', char: 'q', altgr: '~', dead: ['altgr'] };
+  const key = (char: string): KeyDef => ({ type: 'char', char });
+  /** A layout's: what each mark composes (´ c: ç, as on Latin American Spanish); ^ composes nothing. */
+  const deadKeys = { '´': 'áéíóúýçÁÉÍÓÚÝÇ', '`': 'àèìòùÀÈÌÒÙ', '¨': 'äëïöüÿÄËÏÖÜ', '~': 'ãñõÃÑÕ' };
+  const typed = (...keys: KeyDef[]) => textOf(runOn(deadKeys, keys));
+
+  it('a dead level types nothing and waits; then of what the layout lists for its mark, the one made from the next key\'s text', () => {
+    expect(run(acute)).toEqual({ mods: { ...NO_MODS, dead: '´' }, effects: [] });
+    expect(typed(acute, key('e'))).toBe('é');
+    expect(typed(mod('shift'), acute, key('e'))).toBe('è'); // Shift's level, `
+    expect(typed(acute, mod('shift'), key('e'))).toBe('É'); // a modifier keeps it waiting
+    expect(typed(mod('shift'), caret, key('u'))).toBe('ü');
+    expect(typed(mod('altgr'), tilde, key('n'), tilde)).toBe('ñq'); // AltGr's level only
+    expect(typed(acute, key('c'), acute, mod('shift'), key('c'))).toBe('çÇ'); // listed, though not what Unicode composes (ć)
+  });
+
+  it('else falls back as Windows does: the mark then the text, Space the mark alone, a dead key after one both marks', () => {
+    expect(typed(acute, key('n'))).toBe('´n'); // not listed, though Unicode composes ń
+    expect(typed(caret, key('e'))).toBe('^e'); // a mark with no list composes nothing
+    expect(typed(acute, one)).toBe('´1');
+    expect(typed(acute, key('ä'))).toBe('´ä');
+    expect(typed(acute, key(' '))).toBe('´');
+    expect(typed(acute, acute)).toBe('´´');
+    expect(typed(acute, caret, key('e'))).toBe('´^e');
+    expect(typed(mod('shift'), caret, mod('shift'), acute)).toBe('¨`'); // never composed into one (΅)
+    expect(texts(acute, key('e'))).toBe('´e'); // a layout without deadKeys
+  });
+
+  it('Backspace takes back a waiting dead key and deletes nothing; another key drops it', () => {
+    expect(run(acute, named('Backspace'))).toEqual({ mods: NO_MODS, effects: [] });
+    expect(run(acute, named('Backspace'), named('Backspace')).effects).toEqual([{ kind: 'key', key: 'Backspace' }]);
+    expect(run(acute, named('ArrowLeft'))).toEqual({ mods: NO_MODS, effects: [{ kind: 'key', key: 'ArrowLeft' }] });
+    expect(texts(acute, mod('ctrl'), key('c'), key('e'))).toBe('[chord]e');
+  });
+
+  it('a held key\'s pick composes too', () => {
+    expect(pressText({ ...NO_MODS, dead: '¨' }, 'o', deadKeys)).toEqual({ mods: NO_MODS, effects: [{ kind: 'text', text: 'ö' }] });
   });
 });
 

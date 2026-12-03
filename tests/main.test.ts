@@ -306,6 +306,81 @@ describe('suggestions', () => {
   });
 });
 
+describe('AltGr and dead keys', () => {
+  /**
+   * A small keyboard with AltGr levels and dead keys (´ and ` on one key, ^ and ¨ on another, ~ with AltGr),
+   * where ´ then c is ç, and a fake sidecar suggesting from a few words.
+   */
+  const setupDead = () => {
+    const boot = bundledBoot();
+    const char = (c: string, more: Omit<Extract<KeyDef, { type: 'char' }>, 'type' | 'char'>): KeyDef => ({ type: 'char', char: c, ...more });
+    boot.catalog.layouts['mine/dead'] = { id: 'mine/dead', name: 'Dead keys', toolbar: [{ type: 'action', action: 'hide' }],
+      deadKeys: { '´': 'áéíóúýçÁÉÍÓÚÝÇ', '¨': 'äëïöüÄËÏÖÜ', '~': 'ãõñÃÕÑ' },
+      rows: [
+        [...'stra', char('i', { long: ['y'] }), char('e', { long: ['ê', '€'] }), ...'ongpuc', char('ß', { shift: '?', altgr: '\\', shiftAltgr: 'ẞ' })],
+        [char('´', { shift: '`', dead: ['char', 'shift'] }), char('^', { shift: '¨', dead: ['char', 'shift'] }), char('+', { shift: '*', altgr: '~', dead: ['altgr'] }),
+          { type: 'mod', mod: 'shift' }, { type: 'mod', mod: 'altgr' }, { type: 'char', char: ' ', label: 'Space' }, { type: 'key', key: 'Backspace' }],
+      ] };
+    boot.catalog.keyboards['mine/dead'] = { id: 'mine/dead', name: 'Dead keys', layout: 'mine/dead', lexicon: 'mine/words' };
+    const words = ['straße', 'ça', 'été', 'pingüino', 'ação'];
+    const t = setup({ boot, keyboards: ['mine/dead'],
+      sidecar: (req) => (req.op === 'suggest' ? { ok: true, words: words.filter((w) => w.startsWith(String(req.prefix).toLowerCase())) } : undefined) });
+    return { ...t, text: () => t.sent().join(''), asked: () => t.requests.filter((r) => r.op === 'suggest' && !r.prepare).map((r) => r.prefix) };
+  };
+  /** Each tap in turn: a character's key, or a modifier or key by its name. */
+  const taps = async (popup: FakePopupWindow, ...ids: string[]) => { for (const id of ids) await tap(popup, id); };
+
+  it('types real words: each composed character goes out as one, and suggestions follow it', async () => {
+    const t = setupDead();
+    await taps(t.popup, 'shift', 's', 't', 'r', 'a', 'ß', 'e', ' ');
+    await taps(t.popup, '´', 'shift', 'c', 'a', ' ');
+    await taps(t.popup, '´', 'e', 't', '´', 'e', ' ');
+    await taps(t.popup, 'a', '´', 'c', 'altgr', '+', 'a', 'o', ' ');
+    await taps(t.popup, 'shift', 'altgr', 'ß');
+    expect(t.text()).toBe('Straße Ça été ação ẞ');
+    expect([...new Set(t.asked())]).toEqual(['S', 'St', 'Str', 'Stra', 'Straß', 'Straße', 'Ç', 'Ça', 'é', 'ét', 'été', 'a', 'aç', 'açã', 'ação', 'ẞ']);
+    expect(t.state.keyEvents).toEqual([]); // AltGr and Shift only picked the characters: no key was pressed
+  });
+
+  it('a picked suggestion replaces the word by characters: ü is one', async () => {
+    const t = setupDead();
+    await taps(t.popup, 'p', 'i', 'n', 'g', 'shift', '^', 'u');
+    expect([t.text(), t.slots()[1]]).toEqual(['pingü', 'pingüino']);
+    await t.pick('pingüino');
+    expect(t.text()).toBe('pingüino '); // nothing deleted: pingü is how it starts
+    await taps(t.popup, 'Backspace', 'Backspace');
+    expect(t.sent().slice(-2)).toEqual(['Backspace', 'Backspace']);
+  });
+
+  it('held keys offer their variants as on English, and a pick composes with a waiting dead key', async () => {
+    const t = setupDead();
+    const hold = async (id: string, pick: string) => {
+      const el = key(t.popup, id);
+      touch(el, 'touchstart', 0, 0);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      const cell = [...shadowOf(t.popup)!.querySelectorAll<HTMLElement>('.alts .key')].find((c) => c.textContent === pick)!;
+      Object.defineProperty(shadowOf(t.popup)!, 'elementsFromPoint', { configurable: true, value: () => [cell] });
+      touch(el, 'touchmove', 0, 0);
+      touch(el, 'touchend', 0, 0);
+      await vi.advanceTimersByTimeAsync(200);
+    };
+    await hold('e', '€');
+    await taps(t.popup, '´');
+    await hold('i', 'y');
+    await taps(t.popup, '´');
+    await hold('e', 'ê');
+    expect(t.text()).toBe('€ý´ê'); // ´ lists ý, not ế
+  });
+
+  it('the waiting dead key is ringed; Backspace takes it back, deleting nothing', async () => {
+    const t = setupDead();
+    await taps(t.popup, '´');
+    expect(key(t.popup, '´').classList.contains('on')).toBe(true);
+    await taps(t.popup, 'Backspace', 'e');
+    expect([t.text(), key(t.popup, '´').classList.contains('on')]).toEqual(['e', false]);
+  });
+});
+
 describe('settings', () => {
   const opts = (popup: FakePopupWindow) => [...shadowOf(popup)!.querySelectorAll<HTMLElement>('.panel .opt')];
   const pick = (popup: FakePopupWindow, text: string, nth = 0) => tapEl(opts(popup).filter((o) => o.textContent === text)[nth]!, 50);
