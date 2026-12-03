@@ -997,11 +997,12 @@ export const installPolykey = (g: SteamGlobals = globalThis): PolykeyApi => {
     view?.setMic(dictation.state());
     view?.setMicProgress(speech.progress(currentDictationLanguage()));
     if (!speech.status || onDictationTab()) speech.follow();
-    stopCursor = onCursor(win, (x, y, which) => {
-      hand = which;
+    stopCursor = onCursor(win, ({ x, y, hand: which, active, own }) => {
+      if (own) hand = which; // a press's ticks go to its own controller
+      if (!active) return;
       // A tick as the laser crosses keys or the picker's cells, and as a held key's or emoji's pick moves between choices.
-      const picked = picker?.hoverAt(x, y) ?? false;
-      if ((view ?? panel)?.hoverAt(x, y) || picked) tick(win, which);
+      const picked = picker?.hoverAt(x, y, own) ?? false;
+      if ((view ? view.hoverAt(x, y, own) : panel?.hoverAt(x, y)) || picked) tick(win, which);
     });
   };
 

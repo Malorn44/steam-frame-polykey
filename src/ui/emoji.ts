@@ -106,8 +106,11 @@ export interface EmojiPickerInput {
 export interface EmojiView {
   /** Show new Recent/Favorites/tone (keeps the scroll position). */
   update(state: EmojiState): void;
-  /** The laser over the picker; true when a haptic tick is due (see the top of this file). */
-  hoverAt(x: number, y: number): boolean;
+  /**
+   * A laser over the picker; true when a haptic tick is due (see the top of this file). `own` false:
+   * another laser than the press's, which only hovers.
+   */
+  hoverAt(x: number, y: number, own?: boolean): boolean;
   setBounds(rect: { top: number; left: number; width: number; height: number }): void;
   /** Show the Steam items again (they arrived, or stopped loading); keeps the scroll position. */
   setSteam(steam: EmojiPickerInput['steam'], loading: boolean): void;
@@ -670,12 +673,12 @@ export const createEmojiView = (
       state = next;
       if (rebuild) build();
     },
-    hoverAt: (x, y) => {
+    hoverAt: (x, y, own = true) => {
       // While the trigger is held, the laser's moves come as touch moves too. The laser moving on with
       // no touch moves means the release was lost somewhere: end the gesture there and then.
-      if ((mode === 'drag' || mode === 'tones' || mode === 'scroll' || mode === 'tabscroll') && now() - lastTouchAt > RELEASE_LOST_MS
+      if (own && (mode === 'drag' || mode === 'tones' || mode === 'scroll' || mode === 'tabscroll') && now() - lastTouchAt > RELEASE_LOST_MS
         && Math.hypot(x - last.x, y - last.y) > SLOP_PX.scroll) finish();
-      if (mode === 'tones') pickTone(x, y);
+      if (own && mode === 'tones') pickTone(x, y);
       const due = tickDue;
       tickDue = false;
       if (mode === 'tones' || mode === 'drag') return due; // dragging follows touch alone: two pointer sources disagree
