@@ -47,6 +47,33 @@ def test_leipzig_keeps_whole_words_of_the_letters_given_in_enough_corpora_summed
     assert [w for w, _ in entries] == ["하나뿐", "한국"] and "newscrawl 2016 word list (" in " ".join(header)
 
 
+def test_leipzig_takes_spellings_that_differ_only_in_case_as_one_word(tmp_path):
+    web = corpus(
+        tmp_path,
+        "rus-ru_web-public_2019_1M",
+        [("Привет", 86), ("привет", 4), ("Москва", 99), ("Ок", 5), ("США", 30)],
+    )
+    old = corpus(tmp_path, "rus_web_2002_1M", [("ПРИВЕТ", 10), ("москва", 1), ("Ок", 2)])
+    header, entries = make_lexicon.leipzig("Russian", "[А-яЁё]", 30, 2, 9, [web, old])
+    # привет is a fiftieth or more in lower case (4 of 100), Москва is not (1 of 100) and Ок never is; США is in
+    # one corpus. A word is in a corpus in any case: москва in the 2002 one is Москва's.
+    assert entries == [("Москва", 255), ("привет", 255), ("Ок", round(255 + FREQUENCY_SCALE * math.log(7 / 100)))]
+    text = " ".join(line.removeprefix("# ") for line in header)
+    assert "Collection's Russian web-public 2019 and web 2002 word lists" in text
+    assert "(NFC), spellings that differ only in case taken as one (lower case if 1/50 of the count is)," in text
+    _, entries = make_lexicon.leipzig("Russian", "[А-яЁё]", 30, 2, 9, [web, old], lower=10)
+    assert [w for w, _ in entries] == ["Москва", "Привет", "Ок"]  # 4 of 100 is not a tenth
+
+
+def test_leipzig_takes_the_typographic_apostrophe_as_the_one_a_keyboard_types(tmp_path):
+    web = corpus(tmp_path, "fra-lu_web_2020_1M", [("c’est", 60), ("l’on", 7)])
+    crawl = corpus(tmp_path, "fra_newscrawl-public_2019_1M", [("c'est", 40), ("l'on", 3)])
+    header, entries = make_lexicon.leipzig("French", "[a-zàâçéèêëîïôûùüÿœæ']", 30, 2, 9, [web, crawl])
+    assert entries == [("c'est", 255), ("l'on", round(255 + FREQUENCY_SCALE * math.log(10 / 100)))]
+    text = " ".join(line.removeprefix("# ") for line in header)
+    assert "Collection's French web 2020 and newscrawl-public 2019 word lists" in text and "(NFC, ’ as ')" in text
+
+
 def test_leipzig_refuses_other_files_and_corpora_of_more_than_one_language(tmp_path):
     korean, japanese = corpus(tmp_path, "kor_news_2022_1M", []), corpus(tmp_path, "jpn_news_2022_1M", [])
     with pytest.raises(SystemExit, match="more than one language: jpn, kor"):
