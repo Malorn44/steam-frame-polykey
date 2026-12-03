@@ -8,11 +8,11 @@
 //
 // The arrangement says how the slots sit on the key (each has its own insets today): plain (the label in
 // the middle, a long-press character top right), stack (Shift above, the label at the bottom), tri
-// (Shift and Fn above, the label at the bottom), quad (a JIS key's four legends) and edges (flick hints
-// at the edges).
+// (Shift and Fn above, the label at the bottom), quad (four legends: a JIS key's, or a key's AltGr levels
+// beside its own) and edges (flick hints at the edges).
 
 import { normalizeFn, type KeyDef, type LegendDef, type LegendSlot } from './catalog.js';
-import { charText, flickText, keyLabel, type Mods } from './keyboard.js';
+import { charText, flickText, isLetterKey, kanaSide, keyLabel, type Mods } from './keyboard.js';
 import { pageLabel } from './pages.js';
 
 export type SlotName = LegendSlot;
@@ -49,6 +49,8 @@ export interface LegendContext {
   readonly latin: boolean;
   /** A JIS keyboard typing romaji: its Latin legends only. */
   readonly romaji: boolean;
+  /** The layout has AltGr levels: each char key draws its levels in four corners, as a JIS key does. */
+  readonly altgr?: boolean;
   /** Which symbols page this is (0: not one), for the labels that follow it (core/pages.ts). */
   readonly symbols?: 0 | 1 | 2;
   /** What the current mode's letters are called (あいう, ABC), for the keys back to them. */
@@ -72,7 +74,7 @@ export const smallLegends = (key: KeyDef, mods: Mods): { sh: string; fn: string 
   if (key.type !== 'char' && key.type !== 'key') return { sh: '', fn: '' };
   const fnOn = mods.fn !== 'off' && key.fn;
   const fn = key.fn && !fnOn ? keyLabel(normalizeFn(key.fn), mods) : '';
-  if (key.type !== 'char' || fnOn || !key.shift) return { sh: '', fn };
+  if (key.type !== 'char' || fnOn || key.shift === undefined) return { sh: '', fn };
   const shown = charText(key, mods);
   return { sh: shown === key.shift ? key.char : key.shift, fn };
 };
@@ -122,19 +124,28 @@ const fromFields = (key: KeyDef, mods: Mods, ctx: LegendContext): KeyLegends => 
   if (key.type === 'gap') return NONE;
   if ((key.type === 'key' || key.type === 'action') && (key.tall === 'bottom' || key.tall === 'middle')) return NONE; // the label is on the top piece
 
-  // A JIS key: Latin legends on the left, kana on the right (Shift above, plain below). The mode's side
-  // is active and the character it types now is biggest; the rest are drawn like Shift legends.
-  if (key.type === 'char' && key.kana) {
+  // Four corners, a level each: the key's own on the left (Shift above), its others on the right: a JIS
+  // key's kana, or its AltGr levels (Shift+AltGr above), on a layout with any (every key but those named by
+  // a label or an icon). The side that types now is active and the character it types now biggest; the
+  // rest are drawn like Shift legends.
+  if (key.type === 'char' && (key.kana || (ctx.altgr && key.label === undefined && ctx.icon === undefined))) {
     // While Fn is on, a key with an Fn variant shows only that (F1).
     if (mods.fn !== 'off' && key.fn) return { arrangement: 'quad', slots: { c: text(keyLabel(normalizeFn(key.fn), mods), 'key', 'text') } };
-    const letter = key.char.toLowerCase() !== key.char.toUpperCase();
-    const shiftOn = mods.shift !== 'off';
-    const latinNow = charText(key, mods);
     const onLatin = ctx.latin || ctx.romaji;
-    const quarter = (value: string, active: boolean, current: boolean): Legend | undefined =>
-      (value ? text(value, active && current ? 'dual' : 'legend', active && current ? 'text' : 'legend') : undefined);
-    const ll = quarter(letter ? latinNow : key.char, onLatin, letter || latinNow === key.char);
-    const ls = quarter(letter ? '' : key.shift ?? '', onLatin, !letter && latinNow !== key.char);
+    const altgrOn = mods.altgr !== 'off';
+    const plain: Mods = { ...mods, altgr: 'off' };
+    // A side: its lower level below and its upper (Shift) level above, or a letter once, in the case it types.
+    const side = (lower: string, upper: string | undefined, now: string, active: boolean): [Legend | undefined, Legend | undefined] => {
+      const letter = isLetterKey({ char: lower, ...(upper !== undefined ? { shift: upper } : {}) });
+      const quarter = (value: string, current: boolean): Legend | undefined => (value
+        ? text(value, active && current ? 'dual' : 'legend', active && current ? 'text' : 'legend')
+        : undefined);
+      return [quarter(letter ? '' : upper ?? '', !letter && now !== lower), quarter(letter ? now : lower, letter || now === lower)];
+    };
+    const [ls, ll] = side(key.char, key.shift, charText(key, plain), key.kana ? onLatin : !altgrOn);
+    const kana = kanaSide(key, true);
+    const [rs, rl] = kana.type === 'char' && key.kana ? side(kana.char, key.kanaShift, charText(kana, plain), !onLatin)
+      : side(key.altgr ?? '', key.shiftAltgr ?? '', charText(key, { ...mods, altgr: 'once' }), altgrOn);
     const slots: Partial<Record<SlotName, Legend>> = {};
     if (ctx.romaji && key.fn) {
       // Romaji, with an Fn variant: as on the English keys, Shift top left, Fn top right, the character
@@ -150,10 +161,8 @@ const fromFields = (key: KeyDef, mods: Mods, ctx: LegendContext): KeyLegends => 
     } else {
       if (ls) slots.tl = ls;
       if (ll) slots.bl = ll;
-      const ks = quarter(key.kanaShift ?? '', !onLatin, shiftOn);
-      const kl = quarter(key.kana, !onLatin, !shiftOn || !key.kanaShift);
-      if (ks) slots.tr = ks;
-      if (kl) slots.br = kl;
+      if (rs) slots.tr = rs;
+      if (rl) slots.br = rl;
     }
     return { arrangement: 'quad', slots };
   }

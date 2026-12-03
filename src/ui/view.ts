@@ -353,6 +353,7 @@ export const createView = (
   const flicksOrCycles = (key: KeyDef): boolean => key.type === 'char' && !!(key.flick ?? key.cycle);
   const keypad = layout.rows.flat().map(normalizeKey).some(flicksOrCycles);
   const padKey = (key: KeyDef): boolean => flicksOrCycles(key) || (keypad && key.type === 'char' && /^\p{L}$/u.test(key.char));
+  const altgr = layout.rows.flat().map(normalizeKey).some((key) => key.type === 'char' && (key.altgr ?? key.shiftAltgr) !== undefined);
   const makeKey = (key: KeyDef, rowUnits?: number): HTMLElement => {
     const el = doc.createElement('div');
     el.className = `key ${padKey(key) ? 'flick' : key.type === 'char' ? 'char' : key.type === 'key' ? 'named' : key.type}`;
@@ -918,7 +919,7 @@ export const createView = (
         }
         const label = labels[el.dataset['k'] ?? ''];
         const icon = label === undefined ? iconFor(key, mods, iconSet, layout.arrowStyle ?? 'icon') : undefined;
-        showLegends(entry, keyLegends(key, mods, { latin, romaji, symbols, letters, other, hints, dotted, icon, label }));
+        showLegends(entry, keyLegends(key, mods, { latin, romaji, altgr, symbols, letters, other, hints, dotted, icon, label }));
       }
     },
     setMode: (next) => {

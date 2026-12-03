@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { KeyDef } from '../../src/core/catalog.js';
+import type { KeyDef, ModName } from '../../src/core/catalog.js';
 import { CLIPBOARD_CHORDS, MODIFIER, NAMED_CODES, keyForChar } from '../../src/core/keycodes.js';
-import { NO_MODS, alternates, keyLabel, modState, press, pressText, type Mods } from '../../src/core/keyboard.js';
+import { NO_MODS, alternates, kanaSide, keyLabel, modState, press, pressText, type Mods } from '../../src/core/keyboard.js';
 
 const q: KeyDef = { type: 'char', char: 'q' };
 const one: KeyDef = { type: 'char', char: '1', shift: '!', fn: { type: 'key', key: 'F1' } };
 const backquote: KeyDef = { type: 'char', char: '`', shift: '~', fn: { type: 'key', key: 'Escape' } };
-const mod = (m: 'shift' | 'caps' | 'ctrl' | 'alt' | 'super' | 'fn'): KeyDef => ({ type: 'mod', mod: m });
+const mod = (m: ModName): KeyDef => ({ type: 'mod', mod: m });
 const named = (key: 'Backspace' | 'ArrowLeft' | 'Escape' | 'Delete'): KeyDef => ({ type: 'key', key });
 
 /** Press keys in order, collecting effects. */
@@ -37,6 +37,24 @@ describe('typing', () => {
     expect(texts(mod('caps'), mod('shift'), q)).toBe('q');
   });
 
+  it('Caps shifts a letter whose Shift is its capital (ñ, ç, й), not one with another character on Shift', () => {
+    const key = (char: string, shift?: string): KeyDef => ({ type: 'char', char, ...(shift ? { shift } : {}) });
+    expect(texts(mod('caps'), key('ñ'), key('ç', 'Ç'), key('й'), key('è', 'é'), key('ò', 'ç'))).toBe('ÑÇЙèò');
+  });
+
+  it('Caps shifts every key whose shiftLock says so, digits and punctuation too; Shift undoes it', () => {
+    const locked = (char: string, shift: string): KeyDef => ({ type: 'char', char, shift, shiftLock: true });
+    const minus: KeyDef = { type: 'char', char: '-', shift: '_', shiftLock: false };
+    expect(texts(mod('caps'), locked('1', '!'), locked('é', '2'), minus, q, mod('shift'), locked('1', '!'))).toBe('!2-Q1');
+  });
+
+  it('an empty Shift level types nothing, in either script, and uses Shift up', () => {
+    const square: KeyDef = { type: 'char', char: '²', shift: '' };
+    const be: KeyDef = { type: 'char', char: ',', shift: '<', kana: 'б', kanaShift: '' };
+    expect(run(mod('shift'), square)).toEqual({ mods: NO_MODS, effects: [] });
+    expect(texts(square, mod('shift'), kanaSide(be, true), kanaSide(be, true), mod('shift'), be)).toBe('²б<');
+  });
+
   it('named keys Steam types by name go out as keys', () => {
     expect(run(named('Backspace'), named('ArrowLeft')).effects).toEqual([
       { kind: 'key', key: 'Backspace' }, { kind: 'key', key: 'ArrowLeft' },
@@ -62,6 +80,32 @@ describe('Fn layer', () => {
     expect(keyLabel(one, fnOn)).toBe('F1');
     expect(keyLabel(backquote, fnOn)).toBe('Esc');
     expect(keyLabel(one, { ...NO_MODS, shift: 'once' })).toBe('!');
+  });
+});
+
+describe('AltGr', () => {
+  const eszett: KeyDef = { type: 'char', char: 'ß', shift: '?', altgr: '\\', shiftAltgr: 'ẞ' };
+  const qAt: KeyDef = { type: 'char', char: 'q', altgr: '@' };
+
+  it('types a key\'s AltGr level, with Shift its Shift+AltGr level; it latches like Shift', () => {
+    expect(texts(mod('altgr'), eszett, eszett)).toBe('\\ß');
+    expect(texts(mod('altgr'), mod('shift'), eszett)).toBe('ẞ');
+    expect(texts(mod('altgr'), mod('altgr'), eszett, qAt, mod('altgr'), qAt)).toBe('\\@q');
+    expect(modState(run(mod('altgr')).mods, 'altgr')).toEqual({ on: true, locked: false });
+    expect(modState(run(mod('altgr'), mod('altgr')).mods, 'altgr')).toEqual({ on: true, locked: true });
+    expect(keyLabel(mod('altgr'), NO_MODS)).toBe('AltGr');
+  });
+
+  it('a level the key has none of types nothing; Caps does not shift AltGr levels', () => {
+    const { effects, mods } = run(mod('altgr'), q);
+    expect([effects, mods]).toEqual([[], NO_MODS]);
+    expect(texts(mod('altgr'), mod('shift'), qAt)).toBe('');
+    expect(texts(mod('caps'), mod('altgr'), eszett)).toBe('\\');
+  });
+
+  it('is never sent: it presses no key, and a chord takes the key\'s own character', () => {
+    expect(run(mod('altgr'), mod('altgr'), mod('altgr')).effects).toEqual([]);
+    expect(run(mod('altgr'), mod('ctrl'), qAt).effects).toEqual([{ kind: 'chord', events: [[MODIFIER.ctrl, true], [20, true], [20, false], [MODIFIER.ctrl, false]] }]);
   });
 });
 
@@ -138,6 +182,7 @@ describe('alternates', () => {
     expect(alternates(e, { ...NO_MODS, shift: 'once' })).toEqual(['É', 'È']);
     expect(alternates({ type: 'char', char: 'q' }, NO_MODS)).toEqual([]);
     expect([alternates(one, NO_MODS), alternates(one, { ...NO_MODS, shift: 'once' })]).toEqual([['!'], ['1']]);
+    expect(alternates({ type: 'char', char: 'è', shift: 'é' }, NO_MODS)).toEqual(['é']); // é is not è's capital
     expect(alternates({ type: 'char', char: 'a', long: ['a', 'á'] }, NO_MODS)).toEqual(['á']);
     expect(alternates({ type: 'char', char: ' ' }, NO_MODS)).toEqual([]);
     expect(alternates(named('Backspace'), NO_MODS)).toEqual([]);

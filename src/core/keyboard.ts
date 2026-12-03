@@ -1,10 +1,10 @@
 // What a key press does: modifier state in, new state and effects out. Pure.
 //
 // Modifiers are sticky: tap = once (applies to the next key), tap again = locked, again = off.
-// Caps toggles. Text goes out as text; anything with Ctrl/Alt/Super (or a key Steam's text entry
-// point can't type, like Esc or F1) goes out as a key chord.
+// Caps toggles. AltGr only picks a key's AltGr level: it is never sent. Text goes out as text; anything
+// with Ctrl/Alt/Super (or a key Steam's text entry point can't type, like Esc or F1) goes out as a key chord.
 
-import { normalizeFn, type ActionName, type KeyDef, type ModName } from './catalog.js';
+import { normalizeFn, type ActionName, type CharKey, type KeyDef, type ModName } from './catalog.js';
 import { CLIPBOARD_CHORDS, MODIFIER, NAMED_CODES, chord, keyForChar, type KeyEvent, type NamedKey } from './keycodes.js';
 import type { VkdKey } from './output/plan.js';
 
@@ -15,9 +15,10 @@ export interface Mods {
   readonly alt: Latch;
   readonly super: Latch;
   readonly fn: Latch;
+  readonly altgr: Latch;
   readonly caps: boolean;
 }
-export const NO_MODS: Mods = { shift: 'off', ctrl: 'off', alt: 'off', super: 'off', fn: 'off', caps: false };
+export const NO_MODS: Mods = { shift: 'off', ctrl: 'off', alt: 'off', super: 'off', fn: 'off', altgr: 'off', caps: false };
 
 export type Effect =
   | { readonly kind: 'text'; readonly text: string }
@@ -41,6 +42,7 @@ const releaseOnce = (mods: Mods): Mods => ({
   alt: mods.alt === 'once' ? 'off' : mods.alt,
   super: mods.super === 'once' ? 'off' : mods.super,
   fn: mods.fn === 'once' ? 'off' : mods.fn,
+  altgr: mods.altgr === 'once' ? 'off' : mods.altgr,
 });
 
 /** The key as it acts right now: its Fn variant while Fn is on. */
@@ -76,10 +78,19 @@ const capital = (text: string): string => Array.from(text, (c) => {
   return found;
 }).join('');
 
-/** The text a char key types with the current Shift and Caps. */
-export const charText = (key: { char: string; shift?: string }, mods: Mods): string => {
-  const letter = key.char.toLowerCase() !== capital(key.char);
-  const upper = letter ? on(mods.shift) !== mods.caps : on(mods.shift);
+/** A letter whose Shift is its capital (q, ñ, й; not Italian è, with é on Shift). */
+export const isLetterKey = (key: { char: string; shift?: string }): boolean => {
+  const upper = capital(key.char);
+  return key.char.toLowerCase() !== upper && (key.shift ?? upper) === upper;
+};
+
+/**
+ * The text a char key types with the current Shift, AltGr and Caps: with AltGr, its AltGr level ('' where it
+ * has none; Caps does not shift it); Caps shifts letters, or every key its shiftLock says.
+ */
+export const charText = (key: Pick<CharKey, 'char' | 'shift' | 'altgr' | 'shiftAltgr' | 'shiftLock'>, mods: Mods): string => {
+  if (on(mods.altgr)) return (on(mods.shift) ? key.shiftAltgr : key.altgr) ?? '';
+  const upper = on(mods.shift) !== (mods.caps && (key.shiftLock ?? isLetterKey(key)));
   return upper ? key.shift ?? capital(key.char) : key.char;
 };
 
@@ -111,7 +122,7 @@ export const press = (mods: Mods, pressed: KeyDef): { mods: Mods; effects: Effec
     }
     case 'char': {
       const chording = CHORD_MODS.some((m) => on(mods[m]));
-      if (!chording) return { mods: releaseOnce(mods), effects: [{ kind: 'text', text: charText(key, mods) }] };
+      if (!chording) return pressText(mods, charText(key, mods));
       const target = keyForChar(key.char);
       const effects: Effect[] = target
         ? [{ kind: 'chord', events: chord(heldModifiers(mods, on(mods.shift) || target.shift), target.code) }]
@@ -136,17 +147,16 @@ export const alternates = (pressed: KeyDef, mods: Mods): string[] => {
   const key = resolveKey(pressed, mods);
   if (key.type !== 'char') return [];
   const main = charText(key, mods);
-  const letter = key.char.toLowerCase() !== capital(key.char);
   const shifted = key.shift ?? capital(key.char);
   const upper = main === shifted && main !== key.char;
-  const other = letter ? [] : [main === shifted ? key.char : shifted];
+  const other = isLetterKey(key) ? [] : [main === shifted ? key.char : shifted];
   const variants = (key.long ?? []).map((v) => (upper ? capital(v) : v));
-  return [...new Set([...other, ...variants])].filter((text) => text !== main);
+  return [...new Set([...other, ...variants])].filter((text) => text && text !== main);
 };
 
-/** Typing a chosen alternate: plain text, and one-shot modifiers are used up. */
+/** Typing text (a key's, or a chosen alternate): one-shot modifiers are used up. */
 export const pressText = (mods: Mods, text: string): { mods: Mods; effects: Effect[] } =>
-  ({ mods: releaseOnce(mods), effects: [{ kind: 'text', text }] });
+  ({ mods: releaseOnce(mods), effects: text ? [{ kind: 'text', text }] : [] });
 
 const pressMod = (mods: Mods, mod: ModName): Mods =>
   (mod === 'caps' ? { ...mods, caps: !mods.caps } : { ...mods, [mod]: nextLatch(mods[mod]) });
@@ -159,7 +169,7 @@ const NAMED_LABELS: Partial<Record<NamedKey, string>> = {
   Backspace: '⌫', Enter: 'Enter', Tab: 'Tab', Escape: 'Esc', Delete: 'Del', Insert: 'Ins', PageUp: 'PgUp',
   PageDown: 'PgDn', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
 };
-const MOD_LABELS: Record<ModName, string> = { shift: '⇧', caps: 'Caps', ctrl: 'Ctrl', alt: 'Alt', super: '', fn: 'Fn' };
+const MOD_LABELS: Record<ModName, string> = { shift: '⇧', caps: 'Caps', ctrl: 'Ctrl', alt: 'Alt', super: '', fn: 'Fn', altgr: 'AltGr' };
 /** convert's is empty: what it is called is the language's, so its key names it (the schema requires a label). */
 const ACTION_LABELS: Record<ActionName, string> = {
   hide: '✕', abc: 'ABC', eisu: '英数', kana: 'かな', mode: 'ABC', symbols: '?123', 'more-symbols': '=\\<', modify: '゛゜小', undo: '↶', 'next-keyboard': '🌐', copy: '⧉', cut: '✂', paste: '📋', menu: '☰', settings: '⚙', emoji: '😀', 'next-set': '⇄', dictate: '🎤', convert: '',

@@ -7,7 +7,7 @@ import type { Direction } from './kana.js';
 import type { PackName } from './names.js';
 import type { NamedKey } from './keycodes.js';
 
-export type ModName = 'shift' | 'caps' | 'ctrl' | 'alt' | 'super' | 'fn';
+export type ModName = 'shift' | 'caps' | 'ctrl' | 'alt' | 'super' | 'fn' | 'altgr';
 export type ActionName = 'hide' | 'next-keyboard' | 'copy' | 'cut' | 'paste' | 'menu' | 'settings' | 'emoji' | 'next-set' | 'dictate' | 'abc'
   | 'modify' | 'undo' | 'eisu' | 'kana' | 'mode' | 'symbols' | 'more-symbols' | 'convert';
 
@@ -28,17 +28,20 @@ export type LegendDefs = Partial<Record<LegendSlot, LegendDef>>;
 
 /**
  * A key. On a JIS key, char and shift are its Latin legends (typed in 英数 mode) and kana and kanaShift
- * its kana legends (typed in かな mode). A pack may leave out char, and the loader makes it cycle[0].
+ * its kana legends (typed in かな mode). altgr and shiftAltgr are typed with AltGr, and Shift+AltGr. A pack
+ * may leave out char, and the loader makes it cycle[0].
  */
 export type CharKey = {
   type: 'char'; char: string; shift?: string; long?: string[]; label?: string; icon?: string | null; legends?: LegendDefs; w?: number; fn?: FnKey;
-  kana?: string; kanaShift?: string;
+  kana?: string; kanaShift?: string; altgr?: string; shiftAltgr?: string;
   /** A small legend in the top right corner (what a long press offers, e.g. the digit on q). */
   hint?: string;
   flick?: Partial<Record<Exclude<Direction, 'tap'>, string>>;
   cycle?: string[];
   /** Always show its flicks at the key's edges (whatever the keyboard's flickHints option says). */
   flickHints?: boolean;
+  /** Whether Caps Lock shifts it; default: its layout's shiftLock, else only a letter whose Shift is its capital. */
+  shiftLock?: boolean;
 };
 /**
  * tall: a piece of a key two or three rows high (top, middle, bottom); the pieces are one key. A pack
@@ -70,6 +73,8 @@ export interface Layout {
   modify?: string[];
   /** Legends drawn in a dotted box, as on JIS keycaps (punctuation, e.g. "、。・「」ー"). */
   dotted?: string;
+  /** Caps Lock is a Shift Lock: it shifts every key, digits and punctuation too (the loader sets each char key's shiftLock). */
+  shiftLock?: boolean;
 }
 /** Per-keyboard choices; a keyboard lists the ones it has, with its default. */
 export interface KeyboardOptions {

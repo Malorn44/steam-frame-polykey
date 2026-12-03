@@ -659,14 +659,19 @@ def _without_alone(key: Any) -> Any:
     return {k: v for k, v in key.items() if k != "alone"} if isinstance(key, dict) else key
 
 
-def _complete(key: Any) -> Any:
-    """A key as the page reads it: what a pack may leave out, filled in."""
+def _complete(key: Any, shift_lock: bool = False) -> Any:
+    """A key as the page reads it: what a pack may leave out, filled in (on a shiftLock layout, each char
+    key's shiftLock)."""
+    if isinstance(key, str) and shift_lock:
+        key = {"char": key}
     if not isinstance(key, dict):
         return key
     kind = next((f for f in ("char", "key", "mod", "action") if f in key), "char" if "cycle" in key else "gap")
     filled = {"char": key["cycle"][0]} if "cycle" in key and "char" not in key else {}
     if "fn" in key:
         filled["fn"] = _complete(key["fn"])
+    if kind == "char" and shift_lock and "shiftLock" not in key:
+        filled["shiftLock"] = True
     return {"type": kind, **key, **filled}
 
 
@@ -677,7 +682,7 @@ def _resolve_layouts(catalog: dict, errors: list[str]) -> None:
     resolved = {layout_id: _extend(layouts, layout_id, errors, done) for layout_id in layouts}
     catalog["layouts"] = layouts = {k: v for k, v in resolved.items() if v is not None}
     for layout_id, layout in layouts.items():
-        layout["rows"] = [[_complete(key) for key in row] for row in layout["rows"]]
+        layout["rows"] = [[_complete(key, layout.get("shiftLock", False)) for key in row] for row in layout["rows"]]
         layout["toolbar"] = [_complete(key) for key in layout.get("toolbar", DEFAULT_TOOLBAR)]
         if isinstance(layout.get("modify"), str):
             table = catalog["tables"].get(layout["modify"], {})

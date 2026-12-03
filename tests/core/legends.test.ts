@@ -27,6 +27,9 @@ describe('keyLegends', () => {
     expect(shown(one, mods({ shift: 'once' }))).toEqual({ arrangement: 'tri', tl: '1', tr: 'F1', c: '!' });
     expect(shown(one, mods({ fn: 'once' }))).toEqual({ arrangement: 'plain', c: 'F1' }); // Fn on: the key is F1
     expect(shown({ type: 'char', char: ';', shift: ':' })).toEqual({ arrangement: 'stack', t: ':', c: ';' });
+    // An empty Shift level draws nothing: Shift on, the key's own is small, nothing big.
+    const square: KeyDef = { type: 'char', char: '²', shift: '' };
+    expect([shown(square), shown(square, mods({ shift: 'once' }))]).toEqual([{ arrangement: 'plain', c: '²' }, { arrangement: 'stack', t: '²', c: '' }]);
     const tr = keyLegends(one, mods(), ctx()).slots.tr;
     expect(tr).toMatchObject({ size: 'legend', tone: 'fn' });
   });
@@ -42,6 +45,43 @@ describe('keyLegends', () => {
     expect(shown(seven, mods({ fn: 'once' }))).toEqual({ arrangement: 'quad', c: 'F7' });
     const a: KeyDef = { type: 'char', char: 'a', kana: 'ち' };
     expect(shown(a, mods({ shift: 'once' }), ctx({ latin: true }))).toEqual({ arrangement: 'quad', bl: 'A', br: 'ち' }); // a letter: one Latin legend
+  });
+
+  describe('on a layout with AltGr levels', () => {
+    const altgr = ctx({ altgr: true });
+    /** The slots drawn large: what the key types now. */
+    const big = (key: KeyDef, m: Mods) => Object.entries(keyLegends(key, m, altgr).slots)
+      .filter(([, legend]) => legend?.kind === 'text' && legend.size === 'dual').map(([slot]) => slot);
+
+    it('each key\'s levels in four corners: Shift top left, its own bottom left, AltGr bottom right, Shift+AltGr top right', () => {
+      const eszett: KeyDef = { type: 'char', char: 'ß', shift: '?', altgr: '\\', shiftAltgr: 'ẞ' };
+      expect(shown(eszett, mods(), altgr)).toEqual({ arrangement: 'quad', tl: '?', bl: 'ß', br: '\\', tr: 'ẞ' });
+      expect(shown({ type: 'char', char: 'è', shift: 'é', altgr: '[', shiftAltgr: '{' }, mods(), altgr))
+        .toEqual({ arrangement: 'quad', tl: 'é', bl: 'è', br: '[', tr: '{' }); // é is not è's capital
+      expect(shown({ type: 'char', char: 'w' }, mods(), altgr)).toEqual({ arrangement: 'quad', bl: 'w' }); // in the corner too
+      expect(shown({ type: 'char', char: ' ', label: 'Space' }, mods(), altgr)).toEqual({ arrangement: 'plain', c: 'Space' }); // named
+    });
+
+    it('what the key types now is big, and moves with Shift and AltGr; a letter shows once, in its case', () => {
+      const eszett: KeyDef = { type: 'char', char: 'ß', shift: '?', altgr: '\\', shiftAltgr: 'ẞ' };
+      expect([mods(), mods({ shift: 'once' }), mods({ altgr: 'once' }), mods({ shift: 'locked', altgr: 'locked' })].map((m) => big(eszett, m)))
+        .toEqual([['bl'], ['tl'], ['br'], ['tr']]);
+      const q: KeyDef = { type: 'char', char: 'q', altgr: '@' };
+      expect([shown(q, mods({ caps: true }), altgr), big(q, mods({ caps: true }))]).toEqual([{ arrangement: 'quad', bl: 'Q', br: '@' }, ['bl']]);
+      expect(big(q, mods({ shift: 'once', altgr: 'once' }))).toEqual([]); // no Shift+AltGr level: nothing types
+      expect(keyLegends(q, mods({ altgr: 'once' }), altgr).slots.bl).toMatchObject({ size: 'legend', tone: 'legend' });
+      const square: KeyDef = { type: 'char', char: '²', shift: '' };
+      expect([shown(square, mods(), altgr), big(square, mods({ shift: 'once' }))]).toEqual([{ arrangement: 'quad', bl: '²' }, []]); // an empty Shift level
+    });
+
+    it('Fn legends are hidden at rest: Esc and F1 show only while Fn is on', () => {
+      const one: KeyDef = { type: 'char', char: '1', shift: '!', altgr: '¹', fn: { type: 'key', key: 'F1' } };
+      const caret: KeyDef = { type: 'char', char: '^', shift: '°', fn: { type: 'key', key: 'Escape' } };
+      expect([shown(one, mods(), altgr), shown(caret, mods(), altgr)])
+        .toEqual([{ arrangement: 'quad', tl: '!', bl: '1', br: '¹' }, { arrangement: 'quad', tl: '°', bl: '^' }]);
+      expect([shown(one, mods({ fn: 'once' }), altgr), shown(caret, mods({ fn: 'once' }), altgr)])
+        .toEqual([{ arrangement: 'quad', c: 'F1' }, { arrangement: 'quad', c: 'Esc' }]);
+    });
   });
 
   it('a JIS key typing romaji: Latin legends only, in the middle (a letter alone in the centre)', () => {
