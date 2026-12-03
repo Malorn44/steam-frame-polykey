@@ -126,6 +126,19 @@ def test_its_rows_are_as_wide_as_its_kind_needs(layout_id):
     assert problems == []
 
 
+@pytest.mark.parametrize("layout_id", pack_ids("layout"))
+def test_its_altgr_levels_are_reached(layout_id):
+    """AltGr levels on a layout with an AltGr key to type them."""
+    keys = [as_key(key) for row in bundled_boot()["catalog"]["layouts"][layout_id]["rows"] for key in row]
+    altgr = any(key.get("mod") == "altgr" for key in keys)
+    problems = [
+        f"{key['char']}: AltGr levels, but the layout has no AltGr key"
+        for key in keys
+        if not altgr and ("altgr" in key or "shiftAltgr" in key)
+    ]
+    assert problems == []
+
+
 @pytest.mark.parametrize("keyboard_id", pack_ids("keyboard"))
 def test_swipe_is_off_until_turned_on(keyboard_id):
     assert bundled_boot()["catalog"]["keyboards"][keyboard_id].get("options", {}).get("swipe", False) is False

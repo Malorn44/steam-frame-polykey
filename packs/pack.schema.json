@@ -306,8 +306,9 @@
           "$ref": "#/$defs/char"
         },
         "shift": {
-          "$ref": "#/$defs/char",
-          "description": "Typed with Shift; default: the upper case of char."
+          "type": "string",
+          "maxLength": 4,
+          "description": "Typed with Shift; default: the upper case of char. Empty: Shift types nothing."
         },
         "label": {
           "$ref": "#/$defs/label"
@@ -374,8 +375,21 @@
           "description": "A JIS key's kana: typed in かな mode (char and shift are then its Latin legends, typed in 英数 mode)."
         },
         "kanaShift": {
+          "type": "string",
+          "maxLength": 4,
+          "description": "Typed with Shift in かな mode (small kana, punctuation); default: kana. Empty: Shift types nothing."
+        },
+        "altgr": {
           "$ref": "#/$defs/char",
-          "description": "Typed with Shift in かな mode (small kana, punctuation); default: kana."
+          "description": "Typed with AltGr (the layout's altgr modifier key); without it, AltGr types nothing on this key."
+        },
+        "shiftAltgr": {
+          "$ref": "#/$defs/char",
+          "description": "Typed with Shift and AltGr; without it, they type nothing on this key."
+        },
+        "shiftLock": {
+          "type": "boolean",
+          "description": "Whether Caps Lock shifts it; default: its layout's shiftLock, else only a letter whose Shift is its capital (not Italian è, with é on Shift)."
         },
         "alone": {
           "$ref": "#/$defs/alone"
@@ -492,8 +506,10 @@
             "ctrl",
             "alt",
             "super",
-            "fn"
-          ]
+            "fn",
+            "altgr"
+          ],
+          "description": "The modifier. altgr picks the AltGr level of the next key (or every key, locked); it is never sent as a key."
         },
         "label": {
           "$ref": "#/$defs/label"
@@ -729,6 +745,10 @@
           "type": "string",
           "maxLength": 64,
           "description": "Characters drawn in a dotted box wherever they appear as a legend, label or flick hint, as on JIS keycaps (punctuation, ゛゜)."
+        },
+        "shiftLock": {
+          "type": "boolean",
+          "description": "Caps Lock is a Shift Lock, as on German and French keyboards: it shifts digits and punctuation too, every char key but those whose own shiftLock is false."
         }
       }
     },

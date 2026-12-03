@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // One bundled layout's own checks in the page: every key draws a label, and keys type what they show
-// (their label, their Shift legend, their flicks and flick hints, the long-press hint). The layout is
+// (their label, their Shift and AltGr legends, their flicks and flick hints, the long-press hint). The layout is
 // drawn everywhere a keyboard shows it (its modes and pages, and each option that changes what it
-// shows), with no modifier, Shift, Caps and Fn. sidecar/tests/test_bundled.py checks that it loads and is
-// as wide as it should be.
+// shows), with no modifier, Shift, Caps and Fn, and with AltGr and Shift+AltGr where it has an AltGr key.
+// sidecar/tests/test_bundled.py checks that it loads and is as wide as it should be.
 import { describe, expect, it, vi } from 'vitest';
 import type { KeyDef, KeyboardDef, Layout } from '../src/core/catalog.js';
 import { HOLD_MS } from '../src/core/interaction.js';
@@ -64,6 +64,7 @@ const placesOf = (layoutId: string): Place[] => {
 const MODS: [string, Mods][] = [
   ['no modifier', NO_MODS], ['Shift', { ...NO_MODS, shift: 'once' }], ['Caps', { ...NO_MODS, caps: true }], ['Fn', { ...NO_MODS, fn: 'once' }],
 ];
+const ALTGR: [string, Mods][] = [['AltGr', { ...NO_MODS, altgr: 'once' }], ['Shift+AltGr', { ...NO_MODS, shift: 'once', altgr: 'once' }]];
 const SHIFT: Mods = { ...NO_MODS, shift: 'once' };
 
 /** What a press types where the layout is shown (as main.ts sends it), or undefined for a key that types no text. */
@@ -84,13 +85,15 @@ const text = (el: Element | null | undefined): string => {
 };
 /** The legend that says what the key types now: its label, or a JIS key's current character. */
 const mainLegend = (el: HTMLElement): string => text(el.querySelector('.s-dual')) || text(el.querySelector('.lbl'));
-/** The legend that says what the key types with Shift, by where the key's arrangement puts it. */
-const shiftLegend = (el: HTMLElement, place: Place): Element | null => {
+/** The legend that says what the key types with Shift, by where the key's arrangement puts it (a JIS key's: its mode's side). */
+const shiftLegend = (el: HTMLElement, key: KeyDef, place: Place): Element | null => {
   if (el.classList.contains('stack')) return el.querySelector('.lg.t');
   if (el.classList.contains('tri')) return el.querySelector('.lg.tl');
-  if (el.classList.contains('quad')) return el.querySelector(place.romaji ? '.lg.t' : place.latin ? '.lg.tl' : '.lg.tr');
+  if (el.classList.contains('quad')) return el.querySelector(place.romaji ? '.lg.t' : place.latin || !('kana' in key) ? '.lg.tl' : '.lg.tr');
   return null;
 };
+/** Where a key without kana draws its AltGr legends in four corners: AltGr's bottom right, Shift+AltGr's top right. */
+const ALTGR_SLOTS = ['.lg.br', '.lg.tr'];
 /** The flick hint for each direction after the tap (left, up, right, down). */
 const EDGES = ['.lg.l', '.lg.t', '.lg.r', '.lg.b'];
 const STEP: [number, number][] = [[0, 0], [-1, 0], [0, -1], [1, 0], [0, 1]];
@@ -120,15 +123,17 @@ const labelled = (key: KeyDef, el: HTMLElement): boolean =>
 
 describe.each(ids)('%s', (id) => {
   const layout = boot.catalog.layouts[id]!;
+  const altgr = layout.rows.flat().some((k) => typeof k !== 'string' && k.type === 'mod' && k.mod === 'altgr');
+  const states = altgr ? [...MODS, ...ALTGR] : MODS;
 
   describe.each(placesOf(id))('$name', (place) => {
-    it.each(MODS)('every key draws a label (%s)', (_, mods) => {
+    it.each(states)('every key draws a label (%s)', (_, mods) => {
       const { keys, done } = render(layout, place, mods);
       expect(keys.filter(({ el }) => !(el.textContent ?? '').trim() && !el.querySelector('svg')).map(({ where }) => where)).toEqual([]);
       done();
     });
 
-    it.each(MODS)('keys type what they show (%s)', (_, mods) => {
+    it.each(states)('keys type what they show (%s)', (_, mods) => {
       const { shadow, pressed, keys, tap, done } = render(layout, place, mods);
       const wrong: string[] = [];
       // A press that sends a key or a chord (Fn's F1) types no text to compare.
@@ -142,8 +147,14 @@ describe.each(ids)('%s', (id) => {
         const { key } = hit;
         const hinted = key.flick && (place.hints || key.flickHints);
         if (!labelled(key, el) || hinted) check(where, shown, typed(key, undefined, mods, place));
-        const shift = mods === NO_MODS ? shiftLegend(el, place) : null;
-        if (shift) check(`${where} (Shift legend)`, text(shift), typed(key, undefined, SHIFT, place));
+        const shift = mods === NO_MODS ? shiftLegend(el, key, place) : null;
+        if (shift) check(`${where} (Shift legend)`, text(shift), typed(key, undefined, SHIFT, place) ?? '');
+        if (mods === NO_MODS && altgr && el.classList.contains('quad') && !key.kana) {
+          ALTGR.forEach(([name, at], i) => {
+            const legend = el.querySelector(ALTGR_SLOTS[i]!);
+            if (legend) check(`${where} (${name} legend)`, text(legend), typed(key, undefined, at, place) ?? '');
+          });
+        }
         if (key.flick) {
           // Each way: the guide shows what the flick types, and so does its hint when hints are shown.
           STEP.forEach(([dx, dy], way) => {

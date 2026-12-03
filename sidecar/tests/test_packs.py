@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import json
 
-from pack_helpers import BUNDLED, REPO, SCHEMA, keyboard, language, layout, load, theme, write
+from pack_helpers import BUNDLED, REPO, SCHEMA, as_key, keyboard, language, layout, load, theme, write
 from polykey import packs
 from polykey.injector import Config, Log, boot_script
 
@@ -75,6 +75,19 @@ def test_a_key_without_a_type_has_the_one_it_names(tmp_path):
     assert mine["rows"][0][0]["fn"] == {"type": "key", "key": "F1"}
     assert mine["toolbar"] == [{"type": "action", "action": "hide"}]
     assert not [error for error in boot["errors"] if "mine/" in error]
+
+
+def test_a_shift_lock_layout_gives_each_char_key_its_shift_lock(tmp_path):
+    rows = [["1", {"char": "-", "shift": "_", "shiftLock": False}, {"mod": "caps"}]]
+    write(tmp_path / "packs", "mine/lock.json", layout("mine/lock", shiftLock=True, rows=rows))
+    write(tmp_path / "packs", "mine/letters.json", layout("mine/letters", rows=rows))
+    layouts = load(tmp_path)["catalog"]["layouts"]
+    assert [key.get("shiftLock") for key in layouts["mine/lock"]["rows"][0]] == [True, False, None]
+    assert [key.get("shiftLock") if isinstance(key, dict) else key for key in layouts["mine/letters"]["rows"][0]] == [
+        "1",
+        False,
+        None,
+    ]
 
 
 def test_a_layout_extends_another(tmp_path):
@@ -160,6 +173,45 @@ def test_a_two_row_key_is_written_once_and_split_into_halves(tmp_path):
         "w": 1.25,
         "tall": "bottom",
     }  # after the 0.25 key under the notch
+
+
+def test_the_pc_frames_fit_a_full_keyboard(tmp_path):
+    """ISO (a tall Enter 0.25 wider above, a key left of Z), ABNT2 (ISO with a key by a short right Shift) and
+    ANSI, in 15 units with 🌐 and without it."""
+    letters = lambda n: [chr(ord("a") + i) for i in range(n)]
+    shift = lambda w: {"mod": "shift", "w": w}
+    numbers = [*letters(13), {"key": "Backspace", "w": 2}]
+    space = {"char": " ", "label": "Space", "w": 6.25, "alone": {"w": 7}}
+    arrows = [{"key": "ArrowLeft"}, {"key": "ArrowDown"}, {"key": "ArrowRight"}]
+    globe = {"action": "next-keyboard", "w": 0.75}
+    bottom = [{"mod": "fn"}, {"mod": "ctrl"}, {"mod": "super"}, {"mod": "alt"}, space, {"mod": "altgr"}, *arrows, globe]
+    iso = [
+        numbers,
+        [{"key": "Tab", "w": 1.5}, *letters(12), {"key": "Enter", "w": 1.5, "rows": 2, "notch": 0.25}],
+        [{"mod": "caps", "w": 1.75}, *letters(12)],
+        [shift(1.25), *letters(11), {"key": "ArrowUp"}, shift(1.75)],
+        bottom,
+    ]
+    abnt2 = [*iso[:3], [shift(1.25), *letters(12), {"key": "ArrowUp"}, shift(0.75)], bottom]
+    ansi = [
+        numbers,
+        [{"key": "Tab", "w": 1.5}, *letters(12), {"char": "\\", "w": 1.5}],
+        [{"mod": "caps", "w": 1.75}, *letters(11), {"key": "Enter", "w": 2.25}],
+        [shift(2.25), *letters(10), {"key": "ArrowUp"}, shift(1.75)],
+        bottom,
+    ]
+    frames = {"iso": iso, "abnt2": abnt2, "ansi": ansi}
+    for name, rows in frames.items():
+        write(tmp_path / "packs", f"mine/{name}.json", layout(f"mine/{name}", rows=rows))
+    boot = load(tmp_path)
+    assert [error for error in boot["errors"] if "mine/" in error] == []
+    layouts = boot["catalog"]["layouts"]
+    width = lambda row: sum(as_key(key).get("w", 1) for key in row)
+    for name in frames:
+        shown = layouts[f"mine/{name}"]
+        assert [width(row) for row in shown["rows"] + shown["aloneRows"]] == [15] * 10
+    enter = [key for key in layouts["mine/iso"]["rows"][2] if as_key(key).get("key") == "Enter"]
+    assert enter == [{"type": "key", "key": "Enter", "w": 1.25, "tall": "bottom"}]  # under the 0.25 notch
 
 
 def test_a_two_row_key_needs_room_below(tmp_path):
@@ -317,7 +369,9 @@ def test_validator_messages_name_the_field():
     layout = json.loads((BUNDLED / "en" / "qwerty.json").read_text(encoding="utf-8"))
     cases = {
         json.dumps({"type": "key", "key": "Tab", "wdth": 1}): "/rows/1/0: unknown field wdth",
-        json.dumps({"type": "mod", "mod": "hyper"}): "/rows/1/0/mod: must be one of shift, caps, ctrl, alt, super, fn",
+        json.dumps(
+            {"type": "mod", "mod": "hyper"}
+        ): "/rows/1/0/mod: must be one of shift, caps, ctrl, alt, super, fn, altgr",
         json.dumps({"type": "char"}): "/rows/1/0: missing char",
         json.dumps({"type": "gap", "w": 99}): "/rows/1/0/w: must be at most 16",
         # A convert key has no label of its own: its pack names it.
